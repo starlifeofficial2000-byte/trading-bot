@@ -15,7 +15,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import ai, config as C, data, engine
+from . import ai, config as C, data, engine, notify
 
 log = logging.getLogger("signals")
 app = FastAPI(title="GBP/USD signals")
@@ -24,7 +24,8 @@ STATIC = HERE / "static"
 templates = Jinja2Templates(directory=str(HERE / "templates"))
 
 STATE: dict = {"analysis": None, "ai": None, "calendar": [], "headlines": [], "updated": None,
-               "next_check": None, "live_price": None, "live_time": None, "market_open": True, "error": None}
+               "next_check": None, "live_price": None, "live_time": None, "market_open": True, "error": None,
+               "alerts": bool(C.TELEGRAM_BOT_TOKEN), "last_alert": None}
 _cache: dict = {}            # interval -> (bucket, DataFrame)
 _last_ai = {"t": 0.0, "status": None}
 _lock = asyncio.Lock()
@@ -94,6 +95,9 @@ def _refresh_sync(force: bool = False):
     res = engine.analyse(w1, d1, h4, m15, news_block=data.news_block(events)).to_dict()
     STATE.update(analysis=res, calendar=events, headlines=heads, error=None,
                  updated=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    sent = notify.maybe_alert(res)
+    if sent:
+        STATE["last_alert"] = {"key": sent, "time": STATE["updated"]}
     # Ask the AI when the signal changes, every 4 hours, or when asked (keeps API costs low).
     if force or res["status"] != _last_ai["status"] or time.time() - _last_ai["t"] > 4 * 3600:
         STATE["ai"] = ai.review(res, events, heads)
@@ -219,6 +223,17 @@ async def icons(name: str):
     if path.parent != (STATIC / "icons").resolve() or not path.is_file():
         raise HTTPException(404)
     return FileResponse(path)
+
+
+@app.post("/api/test-alert")
+async def test_alert(request: Request):
+    require_login(request)
+    if not notify.enabled():
+        raise HTTPException(400, "Add TELEGRAM_BOT_TOKEN to .env first")
+    ok = await asyncio.to_thread(notify.send, f"✅ Test from your {C.SYMBOL} assistant. Alerts are working.")
+    if not ok:
+        raise HTTPException(400, "Could not send. Open Telegram, send any message to your bot, then try again.")
+    return {"ok": True, "chat_id": notify.chat_id()}
 
 
 @app.get("/health")

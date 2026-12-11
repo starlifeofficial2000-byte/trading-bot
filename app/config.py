@@ -25,6 +25,9 @@ FINNHUB_API_KEY = _env("FINNHUB_API_KEY", "")
 ANTHROPIC_API_KEY = _env("ANTHROPIC_API_KEY", "")
 DASHBOARD_USER = _env("DASHBOARD_USER", "daniel")
 DASHBOARD_PASSWORD = _env("DASHBOARD_PASSWORD", "")
+# Phone alerts through Telegram (see README)
+TELEGRAM_BOT_TOKEN = _env("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = _env("TELEGRAM_CHAT_ID", "")
 AI_MODEL = _env("AI_MODEL", "claude-opus-5-5")
 
 PIP = 0.0001                 # GBP/USD pip size

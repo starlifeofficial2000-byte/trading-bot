@@ -53,6 +53,17 @@ git pull
 docker compose up -d --build
 ```
 
+## Phone alerts (Telegram, free)
+You get two kinds of message:
+- 👀 **Heads-up:** the trend is clear and price has reached a key level. Only the candle signal is missing, so watch MT5. (At most once every 4 hours per direction.)
+- 🚨 **Signal:** all rules met, with entry, stop loss, take profit and lot size.
+
+Setup:
+1. In Telegram, open **@BotFather**, send `/newbot`, pick any name and a username ending in `bot`.
+2. Copy the token it gives you into `.env` as `TELEGRAM_BOT_TOKEN=...`.
+3. Open your new bot in Telegram and press **Start** (or send it any message).
+4. Restart: `docker compose up -d --build`, then press **Test phone alert** on the website.
+
 ## Install it as an app
 Full "Install app" needs the https setup above. On plain http you can still add a home-screen shortcut
 (Chrome ⋮ → *Add to Home screen*, Safari Share → *Add to Home Screen*).

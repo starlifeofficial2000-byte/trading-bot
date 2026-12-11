@@ -182,6 +182,7 @@ class Analysis:
     status: str = "WAIT"              # BUY, SELL, BUY STOP, SELL STOP (pending order) or WAIT
     headline: str = ""
     bias: str = ""
+    side: str | None = None           # direction the book allows right now: BUY, SELL or None
     structure: dict = field(default_factory=dict)
     price: float = 0.0
     zone: list = field(default_factory=list)       # confluence reasons price is at a level
@@ -251,6 +252,7 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     want = direction  # +1 buy, -1 sell, 0 range (decided by the level)
     if direction == 0:
         want = 1 if near_sup else (-1 if near_res else None)
+    a.side = {1: "BUY", -1: "SELL"}.get(want)
     if want == 1:
         if near_sup:
             a.zone.append(f"At support {near_sup[-1]['price']:.5f} ({near_sup[-1]['touches']} touches)")

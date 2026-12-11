@@ -130,7 +130,7 @@ async function testAlert(b) {
   b.disabled = true;
   const r = await fetch("/api/test-alert", {method:"POST"});
   const js = await r.json().catch(() => ({}));
-  b.textContent = r.ok ? "Sent ✔ check Telegram" : (js.detail || "Could not send");
+  b.textContent = r.ok ? "Sent ✔ check your phone" : (js.detail || "Could not send");
   setTimeout(() => { b.disabled = false; b.textContent = "Test phone alert"; }, 8000);
 }
 async function refreshNow(b) { b.disabled = true; b.textContent = "Refreshing…"; await get("/api/refresh", {method:"POST"}); b.disabled = false; b.textContent = "Refresh now"; }

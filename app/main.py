@@ -11,11 +11,11 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import ai, config as C, data, engine, notify
+from . import ai, config as C, data, engine, notify, push
 
 log = logging.getLogger("signals")
 app = FastAPI(title="GBP/USD signals")
@@ -25,7 +25,7 @@ templates = Jinja2Templates(directory=str(HERE / "templates"))
 
 STATE: dict = {"analysis": None, "ai": None, "calendar": [], "headlines": [], "updated": None,
                "next_check": None, "live_price": None, "live_time": None, "market_open": True, "error": None,
-               "alerts": bool(C.TELEGRAM_BOT_TOKEN), "last_alert": None}
+               "alerts": notify.any_enabled(), "last_alert": None}
 _cache: dict = {}            # interval -> (bucket, DataFrame)
 _last_ai = {"t": 0.0, "status": None}
 _lock = asyncio.Lock()
@@ -50,7 +50,11 @@ def _sign(expiry: int) -> str:
 
 
 def _logged_in(request: Request) -> bool:
+    # The website uses a cookie; the phone app sends the same token as "Authorization: Bearer ..."
     tok = request.cookies.get(COOKIE, "")
+    auth = request.headers.get("authorization", "")
+    if not tok and auth.lower().startswith("bearer "):
+        tok = auth[7:].strip()
     try:
         expiry = int(tok.split(".")[0])
     except ValueError:
@@ -161,18 +165,26 @@ async def login_page(request: Request, error: str = ""):
     return templates.TemplateResponse(request, "login.html", {"symbol": C.SYMBOL, "error": error})
 
 
-@app.post("/login")
-async def login(request: Request, username: str = Form(...), password: str = Form(...)):
+async def _check_password(username: str, password: str) -> bool:
     if not C.DASHBOARD_PASSWORD:
         raise HTTPException(500, "Set DASHBOARD_PASSWORD in .env before running the website")
     ok = secrets.compare_digest(username.strip().lower(), C.DASHBOARD_USER.lower()) and \
         secrets.compare_digest(password, C.DASHBOARD_PASSWORD)
     if not ok:
         await asyncio.sleep(1)  # slow down password guessing
+    return ok
+
+
+def _new_token() -> str:
+    return _sign(int(time.time()) + COOKIE_DAYS * 86400)
+
+
+@app.post("/login")
+async def login(request: Request, username: str = Form(...), password: str = Form(...)):
+    if not await _check_password(username, password):
         return RedirectResponse("/login?error=1", status_code=303)
     resp = RedirectResponse("/", status_code=303)
-    expiry = int(time.time()) + COOKIE_DAYS * 86400
-    resp.set_cookie(COOKIE, _sign(expiry), max_age=COOKIE_DAYS * 86400, httponly=True, samesite="lax",
+    resp.set_cookie(COOKIE, _new_token(), max_age=COOKIE_DAYS * 86400, httponly=True, samesite="lax",
                     secure=request.url.scheme == "https")
     return resp
 
@@ -225,15 +237,48 @@ async def icons(name: str):
     return FileResponse(path)
 
 
+# ------------------------------------------------------------------ phone app
+
+@app.post("/api/login")
+async def api_login(body: dict = Body(...)):
+    """Phone app login: returns a token the app sends with every request (valid 30 days)."""
+    if not await _check_password(str(body.get("username", "")), str(body.get("password", ""))):
+        raise HTTPException(401, "Wrong username or password")
+    return {"token": _new_token(), "symbol": C.SYMBOL, "days": COOKIE_DAYS}
+
+
+@app.post("/api/devices")
+async def add_device(request: Request, body: dict = Body(...)):
+    """The phone app sends its Firebase token here so it can get notifications."""
+    require_login(request)
+    token = str(body.get("token", "")).strip()
+    if not (20 <= len(token) <= 4096):
+        raise HTTPException(400, "Missing device token")
+    n = await asyncio.to_thread(push.add_device, token)
+    return {"ok": True, "devices": n, "push_ready": push.enabled()}
+
+
+@app.delete("/api/devices")
+async def remove_device(request: Request, body: dict = Body(...)):
+    require_login(request)
+    await asyncio.to_thread(push.remove_device, str(body.get("token", "")))
+    return {"ok": True}
+
+
 @app.post("/api/test-alert")
 async def test_alert(request: Request):
     require_login(request)
-    if not notify.enabled():
-        raise HTTPException(400, "Add TELEGRAM_BOT_TOKEN to .env first")
-    ok = await asyncio.to_thread(notify.send, f"✅ Test from your {C.SYMBOL} assistant. Alerts are working.")
-    if not ok:
-        raise HTTPException(400, "Could not send. Open Telegram, send any message to your bot, then try again.")
-    return {"ok": True, "chat_id": notify.chat_id()}
+    if not notify.any_enabled():
+        raise HTTPException(400, "Add TELEGRAM_BOT_TOKEN to .env or firebase-key.json for the phone app first")
+    text = f"✅ Test from your {C.SYMBOL} assistant\nAlerts are working."
+    tg = await asyncio.to_thread(notify.send, text) if notify.enabled() else False
+    phones = await asyncio.to_thread(push.send, f"✅ Test from your {C.SYMBOL} assistant",
+                                     "Alerts are working.", "test") if push.enabled() else 0
+    if not tg and not phones:
+        raise HTTPException(400, "Could not send. For Telegram: send any message to your bot first. "
+                                 "For the app: log in on the phone and allow notifications.")
+    return {"ok": True, "telegram": tg, "phones": phones,
+            "chat_id": notify.chat_id() if notify.enabled() else None}
 
 
 @app.get("/health")

@@ -64,6 +64,10 @@ Setup:
 3. Open your new bot in Telegram and press **Start** (or send it any message).
 4. Restart: `docker compose up -d --build`, then press **Test phone alert** on the website.
 
+## Phone app with notifications (Flutter, Android)
+A real Android app in `mobile_app/` shows the signal and live price and sends phone notifications
+for every heads-up and signal. Setup steps: [mobile_app/README.md](mobile_app/README.md).
+
 ## Install it as an app
 Full "Install app" needs the https setup above. On plain http you can still add a home-screen shortcut
 (Chrome ⋮ → *Add to Home screen*, Safari Share → *Add to Home Screen*).

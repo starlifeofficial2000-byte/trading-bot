@@ -28,6 +28,9 @@ DASHBOARD_PASSWORD = _env("DASHBOARD_PASSWORD", "")
 # Phone alerts through Telegram (see README)
 TELEGRAM_BOT_TOKEN = _env("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = _env("TELEGRAM_CHAT_ID", "")
+# Phone app notifications through Firebase (see mobile_app/README.md)
+FIREBASE_KEY_FILE = _env("FIREBASE_KEY_FILE", "firebase-key.json")
+DATA_DIR = _env("DATA_DIR", "data")
 AI_MODEL = _env("AI_MODEL", "claude-opus-5-5")
 
 PIP = 0.0001                 # GBP/USD pip size

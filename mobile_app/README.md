@@ -1,0 +1,71 @@
+# GBP/USD Signals phone app (Flutter, Android)
+
+The app logs in to your website (`http://62.238.62.136:8000`), shows the live price, the current
+signal (entry, stop loss, take profit, lot size) and the book checklist, and gives you a phone
+notification for every 👀 heads-up and 🚨 signal, even when the app is closed.
+It works together with Telegram: if both are set up, you get both.
+
+Notifications go through Firebase Cloud Messaging (free, by Google).
+You do steps 1 to 4 once.
+
+## 1. Make a Firebase project (in your browser, 5 minutes)
+1. Go to <https://console.firebase.google.com> and sign in with your Google account.
+2. Click **Create a project**, name it `signals`, click through (Google Analytics can be off).
+3. On the project page click the **Android** icon ("Add app").
+4. Android package name: `com.danieltrading.signals_app` (exactly this). Click **Register app**.
+5. Click **Download google-services.json**. Skip the remaining steps (they are already done in this code).
+
+## 2. Put google-services.json in the app
+Copy the file you downloaded to `mobile_app/android/app/google-services.json` on your PC
+(next to `build.gradle.kts`).
+
+## 3. Give the server its Firebase key
+1. In the Firebase console click the ⚙️ gear → **Project settings** → **Service accounts** tab.
+2. Click **Generate new private key** → **Generate key**. A `.json` file downloads.
+3. Rename it to `firebase-key.json`.
+4. With WinSCP, upload it into the `trading-bot` folder on your VPS (the same folder as `.env` and `docker-compose.yml`).
+5. In PowerShell (SSH to the VPS), update and restart:
+   ```bash
+   cd trading-bot
+   git pull
+   docker compose up -d --build
+   ```
+Keep this file private: it lets anyone send notifications from your Firebase project. It is in `.gitignore`, so it is never uploaded to GitHub.
+
+## 4. Build the app on your PC
+1. Install Flutter: <https://docs.flutter.dev/get-started/install/windows/mobile> (it also asks you to install Android Studio, which brings the Android SDK).
+2. Check it: open PowerShell and run `flutter doctor`. Fix anything with a red ✗ in the Android lines.
+3. Get the code: `git clone https://github.com/starlifeofficial2000-byte/trading-bot.git`
+   (or `git pull` inside it if you already have it), then:
+   ```powershell
+   cd trading-bot\mobile_app
+   flutter pub get
+   flutter build apk --release
+   ```
+4. The app is at `mobile_app\build\app\outputs\flutter-apk\app-release.apk`.
+   Send it to your phone (USB cable, Google Drive, or WhatsApp to yourself), tap it and allow
+   "install unknown apps" when Android asks.
+   Or, with the phone plugged in by USB and USB debugging on, just run `flutter run --release`.
+
+## 5. Use it
+1. Open **GBP/USD Signals**, check the website address, type your `DASHBOARD_USER` and `DASHBOARD_PASSWORD`, tap **Log in**.
+2. Tap **Allow** when it asks for notifications.
+3. Tap the ⋮ menu → **Send test notification**. You should get "✅ Test from your GBP/USD assistant".
+
+You stay logged in for 30 days. The screen updates every 30 seconds, or pull down to refresh.
+
+## If something goes wrong
+- **"Phone saved, but the server has no firebase-key.json yet"**: step 3 is missing, or the file
+  has another name, or you didn't run `docker compose up -d --build` after uploading it.
+- **"Cannot reach the website"**: check the address starts with `http://` and ends with `:8000`,
+  and that the website opens in the phone's Chrome.
+- **Build error about `google-services.json` missing**: step 2.
+- **Test works but no signal alerts**: alerts only come when the market gives one. Heads-ups come at
+  most once every 4 hours per direction. See the server log with `docker compose logs --tail 50 signals`.
+- **No notifications at all**: Android Settings → Apps → GBP/USD Signals → Notifications → on.
+  Some phones (Tecno, Infinix, Xiaomi, Samsung) also need Battery → **No restrictions** for the app.
+
+## What changed on the server
+- `POST /api/login` gives the app a login token (same password as the website).
+- `POST /api/devices` saves the phone's Firebase token in `data/devices.json` (kept across restarts).
+- When an alert fires, `app/notify.py` sends it to Telegram and to every saved phone (`app/push.py`).

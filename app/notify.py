@@ -1,4 +1,4 @@
-"""Phone alerts through a Telegram bot (free, works on plain http, no app store setup).
+"""Phone alerts through a Telegram bot and/or the Flutter phone app (Firebase push, see push.py).
 
 Two kinds of alert:
   - HEADS-UP: the trend is clear and price has reached a key level in the trend direction.
@@ -15,7 +15,9 @@ import time
 
 import httpx
 
-from . import config as C
+import re
+
+from . import config as C, push
 
 log = logging.getLogger("signals.notify")
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -26,7 +28,26 @@ _chat = {"id": C.TELEGRAM_CHAT_ID}
 
 
 def enabled() -> bool:
+    """Telegram is set up."""
     return bool(C.TELEGRAM_BOT_TOKEN)
+
+
+def any_enabled() -> bool:
+    return enabled() or push.enabled()
+
+
+def plain(text: str) -> str:
+    """Telegram HTML -> plain text for phone notifications."""
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+def send_all(text: str, kind: str = "info") -> bool:
+    """Send to Telegram and to the phone app. True if at least one got it."""
+    lines = plain(text).strip().split("\n", 1)
+    title, body = lines[0], (lines[1].strip() if len(lines) > 1 else "")
+    sent_tg = send(text)
+    sent_push = push.send(title, body, kind) > 0
+    return sent_tg or sent_push
 
 
 def _call(method: str, **params) -> dict:
@@ -114,7 +135,7 @@ def build_alert(a: dict) -> tuple[str, str, bool] | None:
 
 def maybe_alert(a: dict) -> str | None:
     """Send an alert if this analysis deserves one we haven't sent yet. Returns the key sent."""
-    if not enabled():
+    if not any_enabled():
         return None
     alert = build_alert(a)
     if not alert:
@@ -124,7 +145,7 @@ def maybe_alert(a: dict) -> str | None:
     last = _sent.get(key)
     if last and (is_signal or now - last < HEADS_UP_COOLDOWN):
         return None
-    if send(msg):
+    if send_all(msg, "signal" if is_signal else "headsup"):
         _sent[key] = now
         return key
     return None

@@ -4,3 +4,5 @@ __pycache__/
 .venv/
 data/*.csv
 trades.csv
+firebase-key.json
+data/devices.json

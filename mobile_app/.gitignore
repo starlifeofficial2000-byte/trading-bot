@@ -1,0 +1,11 @@
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.idea/
+*.iml
+build/
+# Your Firebase file: download it yourself (README step 2), don't commit it
+android/app/google-services.json
+.pub-cache/
+.pub/
+.DS_Store

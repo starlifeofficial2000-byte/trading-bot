@@ -4,6 +4,8 @@ services:
     env_file: .env
     ports:
       - "8000:8000"   # website at http://YOUR-VPS-IP:8000
+    volumes:
+      - ./data:/app/data   # keeps the list of phones for app notifications
     restart: unless-stopped
 
   # Optional https (needed for the phone "Install app" option). Off by default.

@@ -3,10 +3,13 @@ services:
     build: .
     env_file: .env
     ports:
-      - "127.0.0.1:8000:8000"   # only reachable through Caddy (https), not directly from the internet
+      - "8000:8000"   # website at http://YOUR-VPS-IP:8000
     restart: unless-stopped
 
-  caddy:                      # free https certificate (needed to install the site as an app)
+  # Optional https (needed for the phone "Install app" option). Off by default.
+  # Turn on with: docker compose --profile https up -d --build   (see README)
+  caddy:
+    profiles: ["https"]
     build:
       context: .
       dockerfile: Dockerfile.caddy

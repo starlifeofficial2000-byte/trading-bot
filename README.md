@@ -26,28 +26,25 @@ Right after every 15-minute candle closes (:00, :15, :30, :45 plus 45 seconds) i
 | `ANTHROPIC_API_KEY` | AI second opinion ([console.anthropic.com](https://console.anthropic.com)) | pay per use, optional, roughly a few cents per review |
 
 ## Run it on your VPS (Ubuntu)
-**First, get a free web name:** log in at [duckdns.org](https://www.duckdns.org), add a sub domain
-(for example `danielfx`), type your **VPS IP** in the *current ip* box, click *update ip*,
-and copy the **token** shown at the top of the page.
-
 ```bash
 # 1. install Docker (once)
 curl -fsSL https://get.docker.com | sh
 # 2. get the code
 git clone https://github.com/starlifeofficial2000-byte/trading-bot.git && cd trading-bot
-# 3. add your keys, a password, DOMAIN, DUCKDNS_TOKEN and HTTPS_PORT
+# 3. add your keys and a password
 cp .env.example .env && nano .env
 # 4. open the website port (only if you use the ufw firewall)
-sudo ufw allow 8443
+sudo ufw allow 8000
 # 5. start it (it restarts by itself after a reboot)
 docker compose up -d --build
 ```
-Open `https://<DOMAIN>:8443` and log in with `DASHBOARD_USER` / `DASHBOARD_PASSWORD`.
+Open `http://<your-vps-ip>:8000` and log in with `DASHBOARD_USER` / `DASHBOARD_PASSWORD`.
 
-Caddy gets a free Let's Encrypt certificate through DuckDNS (a DNS check), so it does not
-need ports 80 or 443 and works next to other websites on the same server.
-The first start builds Caddy and gets the certificate, which can take a few minutes.
-To see what it is doing: `docker compose logs -f caddy`.
+### Optional: https on port 8443
+Needed only for the phone "Install app" option. Get a free name at [duckdns.org](https://www.duckdns.org)
+pointing to your VPS IP, set `DOMAIN`, `DUCKDNS_TOKEN` and `HTTPS_PORT=8443` in `.env`, then run
+`docker compose --profile https up -d --build` and open `https://<DOMAIN>:8443`.
+Caddy gets the certificate through DuckDNS, so ports 80 and 443 stay free for other apps.
 
 ## Update to a new version
 ```bash
@@ -57,7 +54,9 @@ docker compose up -d --build
 ```
 
 ## Install it as an app
-Https is required, so use the `https://<DOMAIN>:8443` address.
+Full "Install app" needs the https setup above. On plain http you can still add a home-screen shortcut
+(Chrome ⋮ → *Add to Home screen*, Safari Share → *Add to Home Screen*).
+With https:
 - **Android (Chrome):** open the site, tap ⋮ → *Install app* (or *Add to Home screen*).
 - **iPhone (Safari):** tap Share → *Add to Home Screen*.
 - **Laptop (Chrome or Edge):** click the *Install app* button on the page, or the install icon in the address bar.

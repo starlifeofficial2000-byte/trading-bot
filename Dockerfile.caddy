@@ -1,0 +1,7 @@
+# Caddy with the DuckDNS plugin, so it can get an https certificate through DNS
+# without needing ports 80 or 443 (they are used by other apps on the VPS).
+FROM caddy:2-builder AS builder
+RUN xcaddy build --with github.com/caddy-dns/duckdns
+
+FROM caddy:2
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy

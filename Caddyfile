@@ -1,4 +1,13 @@
-{$DOMAIN} {
+{
+	# Ports 80 and 443 belong to other apps on this server, so Caddy only uses HTTPS_PORT.
+	auto_https disable_redirects
+	http_port 8081
+}
+
+{$DOMAIN}:{$HTTPS_PORT:8443} {
+	tls {
+		dns duckdns {env.DUCKDNS_TOKEN}
+	}
 	encode gzip
 	reverse_proxy signals:8000
 }

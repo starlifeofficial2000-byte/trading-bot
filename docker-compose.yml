@@ -6,12 +6,13 @@ services:
       - "127.0.0.1:8000:8000"   # only reachable through Caddy (https), not directly from the internet
     restart: unless-stopped
 
-  caddy:                      # gives the site a free https certificate (needed to install it as an app)
-    image: caddy:2
+  caddy:                      # free https certificate (needed to install the site as an app)
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy
     env_file: .env
     ports:
-      - "80:80"
-      - "443:443"
+      - "${HTTPS_PORT:-8443}:${HTTPS_PORT:-8443}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

@@ -8,8 +8,8 @@ entry, stop loss (SL), take profit (TP) and lot size for your account.
 These are suggestions, not financial advice. No system wins every trade.
 
 ## How it decides
-Every 15 minutes it:
-1. Downloads weekly, daily, 4H and 15m candles.
+Right after every 15-minute candle closes (:00, :15, :30, :45 plus 45 seconds) it:
+1. Downloads the new 15m candle (4H, daily and weekly only when a new one has closed).
 2. **Trend:** reads market structure top-down (weekly → daily → 4H). Choppy or conflicting = no trade.
 3. **Level:** finds support/resistance from swing points, the 21 and 8 moving averages, and the 50–61.8% Fibonacci zone. Price must be at one of them.
 4. **Signal:** looks for a pin bar, engulfing bar, inside bar or inside bar false breakout on the last closed 4H candle, then the 15m candle, in the trend direction.
@@ -31,15 +31,37 @@ Every 15 minutes it:
 curl -fsSL https://get.docker.com | sh
 # 2. get the code
 git clone https://github.com/starlifeofficial2000-byte/trading-bot.git && cd trading-bot
-# 3. add your keys and a password
+# 3. add your keys, a password and DOMAIN (see below)
 cp .env.example .env && nano .env
-# 4. start it (it restarts by itself after a reboot)
+# 4. open the web ports (only if you use the ufw firewall)
+sudo ufw allow 80 && sudo ufw allow 443
+# 5. start it (it restarts by itself after a reboot)
 docker compose up -d --build
 ```
-Open `http://<your-vps-ip>:8000` and log in with `DASHBOARD_USER` / `DASHBOARD_PASSWORD`.
-To update later: `git pull && docker compose up -d --build`.
+Open `https://<DOMAIN>` and log in with `DASHBOARD_USER` / `DASHBOARD_PASSWORD`.
 
-For a proper `https://` address, put it behind a domain with Caddy or Nginx. Your password is sent with every page, so use https before you rely on it from public Wi-Fi.
+**DOMAIN without buying one:** write your VPS IP with dashes and add `.sslip.io`,
+for example IP `1.2.3.4` becomes `DOMAIN=1-2-3-4.sslip.io`. Caddy gets a free https
+certificate for it automatically (the first start can take a minute).
+If that ever fails, make a free name at [duckdns.org](https://www.duckdns.org) pointing to your IP and use it instead.
+
+## Update to a new version
+```bash
+cd trading-bot
+git pull
+docker compose up -d --build
+```
+
+## Install it as an app
+Https is required, so use the `https://<DOMAIN>` address.
+- **Android (Chrome):** open the site, tap ⋮ → *Install app* (or *Add to Home screen*).
+- **iPhone (Safari):** tap Share → *Add to Home Screen*.
+- **Laptop (Chrome or Edge):** click the *Install app* button on the page, or the install icon in the address bar.
+
+## API usage (free Twelve Data plan: 800 calls/day)
+About 580 calls a day: one 15m candle download per close (96), 4H/daily/weekly when they close (~8),
+and the live price every 3 minutes (480). Nothing is downloaded on weekends when forex is closed.
+Each *Refresh now* click uses 2 more.
 
 ## Test the rules on past data
 Export GBP/USD **M15** history from MetaTrader 5 (View → Symbols → Bars → GBPUSD, M15 → Request → Export) and run:

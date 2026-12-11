@@ -76,3 +76,13 @@ def headlines(limit: int = 15) -> list[dict]:
     return [dict(headline=i["headline"], source=i.get("source", ""), url=i.get("url", ""),
                  time=datetime.fromtimestamp(i.get("datetime", 0), timezone.utc).isoformat())
             for i in (picked or items)[:limit]]
+
+
+def live_price(symbol: str = C.SYMBOL) -> float | None:
+    """Latest price (1 API credit). Shown on the dashboard between candle closes."""
+    if not C.TWELVEDATA_API_KEY:
+        return None
+    r = httpx.get("https://api.twelvedata.com/price", params=dict(symbol=symbol, apikey=C.TWELVEDATA_API_KEY), timeout=15)
+    r.raise_for_status()
+    js = r.json()
+    return float(js["price"]) if "price" in js else None

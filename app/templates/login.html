@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1419">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<title>{{ symbol }} · log in</title>
+<style>
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:#0f1419; color:#e6e9ec; font:16px system-ui, sans-serif; }
+  form { background:#182029; border:1px solid #26313c; border-radius:12px; padding:24px; width:min(340px, 90vw); display:grid; gap:12px; }
+  input { padding:12px; border-radius:8px; border:1px solid #26313c; background:#0f1419; color:#e6e9ec; font-size:16px; }
+  button { padding:12px; border:0; border-radius:8px; background:#1fa971; color:#fff; font-size:16px; font-weight:600; }
+  .err { color:#f2a0a0; } img { width:64px; justify-self:center; border-radius:14px; }
+</style>
+</head>
+<body>
+<form method="post" action="/login">
+  <img src="/icons/icon-192.png" alt="">
+  <h2 style="margin:0;text-align:center">{{ symbol }} assistant</h2>
+  {% if error %}<div class="err">Wrong user name or password.</div>{% endif %}
+  <input name="username" placeholder="User name" autocomplete="username" autocapitalize="none" required>
+  <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+  <button>Log in</button>
+</form>
+</body>
+</html>

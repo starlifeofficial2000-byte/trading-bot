@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1419">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>{{ symbol }} signals</title>
 <style>
   :root { --bg:#0f1419; --card:#182029; --text:#e6e9ec; --muted:#8a96a3; --buy:#1fa971; --sell:#e0564b; --wait:#c9a227; --line:#26313c; }
@@ -28,8 +33,13 @@
 <body>
 <header>
   <div><h1>{{ symbol }} trade assistant</h1>
-  <span class="muted">Account ${{ balance|int }} · risk {{ risk }}% per trade · updates every {{ minutes|int }} min · <span id="updated">loading…</span></span></div>
-  <button onclick="refreshNow(this)">Refresh now</button>
+  <span class="muted">Account ${{ balance|int }} · risk {{ risk }}% per trade · <span id="updated">loading…</span></span></div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <span id="live" class="muted"></span>
+    <button id="install" hidden>Install app</button>
+    <button onclick="refreshNow(this)">Refresh now</button>
+    <a href="/logout" class="muted">Log out</a>
+  </div>
 </header>
 <main>
   <div class="card wide" id="errbox" hidden><div class="err" id="err"></div></div>
@@ -73,7 +83,10 @@
 const fmt = (x, d=5) => x == null ? "–" : Number(x).toFixed(d);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function render(s) {
-  document.getElementById("updated").textContent = s.updated ? "last update " + new Date(s.updated).toLocaleString() : "waiting for first update";
+  const t = d => new Date(d).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
+  document.getElementById("updated").textContent = !s.market_open ? "market closed for the weekend"
+    : (s.updated ? "checked " + t(s.updated) : "waiting for first check") + (s.next_check ? " · next check " + t(s.next_check) : "");
+  document.getElementById("live").textContent = s.live_price ? "Live " + Number(s.live_price).toFixed(5) : "";
   const eb = document.getElementById("errbox"); eb.hidden = !s.error; document.getElementById("err").textContent = s.error || "";
   const a = s.analysis; if (!a) return;
   const st = document.getElementById("status"); st.textContent = a.status; st.className = "status " + a.status;
@@ -105,9 +118,21 @@ function render(s) {
   document.getElementById("news").innerHTML = s.headlines.map(h =>
     `<li>${h.url ? `<a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.headline)}</a>` : esc(h.headline)} <span class="muted">${esc(h.source)}</span></li>`).join("") || "<li class='muted'>Add FINNHUB_API_KEY to see headlines.</li>";
 }
-async function load() { const r = await fetch("/api/state"); if (r.ok) render(await r.json()); }
-async function refreshNow(b) { b.disabled = true; b.textContent = "Refreshing…"; const r = await fetch("/api/refresh", {method:"POST"}); if (r.ok) render(await r.json()); b.disabled = false; b.textContent = "Refresh now"; }
-load(); setInterval(load, 60000);
+async function get(url, opts) {
+  const r = await fetch(url, opts);
+  if (r.status === 401) { location.href = "/login"; return; }
+  if (r.ok) render(await r.json());
+}
+const load = () => get("/api/state");
+async function refreshNow(b) { b.disabled = true; b.textContent = "Refreshing…"; await get("/api/refresh", {method:"POST"}); b.disabled = false; b.textContent = "Refresh now"; }
+load(); setInterval(load, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+
+// Install as an app
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+let installPrompt;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; document.getElementById("install").hidden = false; });
+document.getElementById("install").onclick = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; document.getElementById("install").hidden = true; };
 </script>
 </body>
 </html>

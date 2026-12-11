@@ -3,5 +3,23 @@ services:
     build: .
     env_file: .env
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"   # only reachable through Caddy (https), not directly from the internet
     restart: unless-stopped
+
+  caddy:                      # gives the site a free https certificate (needed to install it as an app)
+    image: caddy:2
+    env_file: .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - signals
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,333 @@
+"""Rule engine based on "The Candlestick Trading Bible" (see PLAYBOOK.md).
+
+The book's method in three questions:
+  1. The TREND  - what is the market doing? (trend / range / choppy) using top-down analysis
+                  weekly -> daily -> 4H. Beginners trade WITH the trend only.
+  2. The LEVEL  - where are the key levels? support/resistance from swing points,
+                  the 21 (and 8) moving average, 50%-61.8% Fibonacci retracement.
+  3. The SIGNAL - a pin bar, engulfing bar, inside bar, or inside bar false breakout
+                  at the level, in the direction of the trend.
+  Then: stop loss beyond the pattern, target at the next support/resistance,
+  only trade if reward >= 2 x risk, and risk at most 1% of the account.
+
+Daniel analyses on 4H and enters on 15m, so the 4H (plus daily/weekly) decides
+direction and the zone, and the 15m chart gives the entry candle inside that zone.
+All inputs are pandas DataFrames with columns: time, open, high, low, close
+(oldest first, last row = last CLOSED candle).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field, asdict
+
+import numpy as np
+import pandas as pd
+
+from . import config as C
+
+
+# ---------------------------------------------------------------- indicators
+
+def atr(df: pd.DataFrame, n: int = 14) -> pd.Series:
+    pc = df["close"].shift()
+    tr = pd.concat([df["high"] - df["low"], (df["high"] - pc).abs(), (df["low"] - pc).abs()], axis=1).max(axis=1)
+    return tr.rolling(n, min_periods=1).mean()
+
+
+def sma(s: pd.Series, n: int) -> pd.Series:
+    return s.rolling(n, min_periods=n).mean()
+
+
+def swings(df: pd.DataFrame, k: int = 3):
+    """Swing highs/lows: a bar whose high (low) is the highest (lowest) of k bars each side."""
+    hi, lo = df["high"].to_numpy(), df["low"].to_numpy()
+    highs, lows = [], []
+    for i in range(k, len(df) - k):
+        if hi[i] == hi[i - k:i + k + 1].max():
+            highs.append((i, hi[i]))
+        if lo[i] == lo[i - k:i + k + 1].min():
+            lows.append((i, lo[i]))
+    return highs, lows
+
+
+# ---------------------------------------------------------------- 1. the trend
+
+def market_structure(df: pd.DataFrame, k: int = 3) -> str:
+    """'up' (higher highs + higher lows), 'down' (lower highs + lower lows),
+    'range' (neither, with clear boundaries) or 'choppy' (no clear boundaries, lots of noise)."""
+    if len(df) < 30:
+        return "unknown"
+    highs, lows = swings(df, k)
+    if len(highs) < 2 or len(lows) < 2:
+        return "unknown"
+    (_, h1), (_, h2) = highs[-2], highs[-1]
+    (_, l1), (_, l2) = lows[-2], lows[-1]
+    if h2 > h1 and l2 > l1:
+        return "up"
+    if h2 < h1 and l2 < l1:
+        return "down"
+    # Choppy: price keeps crossing its 21 MA inside a tight band
+    recent = df.tail(40)
+    ma = sma(df["close"], 21).tail(40)
+    crosses = int((np.sign(recent["close"] - ma).diff().abs() > 0).sum())
+    band = (recent["high"].max() - recent["low"].min()) / max(atr(df).iloc[-1], 1e-9)
+    if crosses >= 10 and band < 6:
+        return "choppy"
+    return "range"
+
+
+# ---------------------------------------------------------------- 2. the levels
+
+def key_levels(frames: list[pd.DataFrame], tol: float) -> list[dict]:
+    """Horizontal support/resistance from swing points of the given time frames,
+    merged when closer than `tol`. More touches = stronger level."""
+    pts = []
+    for df in frames:
+        if df is None or len(df) < 10:
+            continue
+        hs, ls = swings(df, 2)
+        pts += [p for _, p in hs] + [p for _, p in ls]
+    pts.sort()
+    levels: list[dict] = []
+    for p in pts:
+        if levels and p - levels[-1]["price"] <= tol:
+            lv = levels[-1]
+            lv["price"] = (lv["price"] * lv["touches"] + p) / (lv["touches"] + 1)
+            lv["touches"] += 1
+        else:
+            levels.append({"price": p, "touches": 1})
+    return [{"price": round(l["price"], 5), "touches": l["touches"]} for l in levels]
+
+
+def fib_zone(df: pd.DataFrame, trend: str) -> tuple[float, float] | None:
+    """50%-61.8% retracement of the last impulse move in the trend direction."""
+    highs, lows = swings(df, 3)
+    if not highs or not lows:
+        return None
+    hi_i, hi = highs[-1]
+    lo_i, lo = lows[-1]
+    move = hi - lo
+    if trend == "up" and lo_i < hi_i:
+        return (hi - 0.618 * move, hi - 0.5 * move)
+    if trend == "down" and hi_i < lo_i:
+        return (lo + 0.5 * move, lo + 0.618 * move)
+    return None
+
+
+# ---------------------------------------------------------------- 3. the signal
+
+def candle_pattern(df: pd.DataFrame) -> dict | None:
+    """Look at the last closed candle(s) for the book's four entry signals.
+    Returns {'name', 'direction' (+1 buy / -1 sell), 'high', 'low'} or None."""
+    if len(df) < 3:
+        return None
+    c, p, m = df.iloc[-1], df.iloc[-2], df.iloc[-3]
+    rng = c["high"] - c["low"]
+    if rng <= 0:
+        return None
+    body = abs(c["close"] - c["open"])
+    upper = c["high"] - max(c["open"], c["close"])
+    lower = min(c["open"], c["close"]) - c["low"]
+
+    # Inside bar false breakout: previous bar inside the mother bar, last bar pokes
+    # outside the mother bar and closes back inside it (stop hunt).
+    if p["high"] < m["high"] and p["low"] > m["low"]:
+        if c["low"] < m["low"] and m["low"] < c["close"] < m["high"]:
+            return dict(name="Inside bar false breakout (bullish)", direction=1, high=c["high"], low=c["low"])
+        if c["high"] > m["high"] and m["low"] < c["close"] < m["high"]:
+            return dict(name="Inside bar false breakout (bearish)", direction=-1, high=c["high"], low=c["low"])
+
+    # Pin bar: long tail (>= 2/3 of the range), small body (<= 1/3).
+    if body <= rng / 3:
+        if lower >= 2 * rng / 3:
+            return dict(name="Bullish pin bar", direction=1, high=c["high"], low=c["low"])
+        if upper >= 2 * rng / 3:
+            return dict(name="Bearish pin bar", direction=-1, high=c["high"], low=c["low"])
+
+    # Engulfing bar: opposite colours, second body covers the first body entirely.
+    pb_hi, pb_lo = max(p["open"], p["close"]), min(p["open"], p["close"])
+    cb_hi, cb_lo = max(c["open"], c["close"]), min(c["open"], c["close"])
+    if cb_hi >= pb_hi and cb_lo <= pb_lo and (cb_hi - cb_lo) > (pb_hi - pb_lo):
+        if p["close"] < p["open"] and c["close"] > c["open"]:
+            return dict(name="Bullish engulfing bar", direction=1, high=c["high"], low=min(c["low"], p["low"]))
+        if p["close"] > p["open"] and c["close"] < c["open"]:
+            return dict(name="Bearish engulfing bar", direction=-1, high=max(c["high"], p["high"]), low=c["low"])
+
+    # Inside bar: last bar inside the previous (mother) bar. Trade the breakout of the
+    # mother bar in the trend direction; stop beyond the other side of the mother bar.
+    if c["high"] < p["high"] and c["low"] > p["low"]:
+        return dict(name="Inside bar", direction=0, high=p["high"], low=p["low"])
+    return None
+
+
+# ---------------------------------------------------------------- money management
+
+def lot_size(balance: float, risk_pct: float, stop_pips: float) -> dict:
+    risk_usd = balance * risk_pct / 100
+    raw = risk_usd / (stop_pips * C.PIP_VALUE_PER_LOT) if stop_pips > 0 else 0
+    lots = math.floor(raw / C.MIN_LOT) * C.MIN_LOT
+    if lots < C.MIN_LOT:
+        min_risk = C.MIN_LOT * C.PIP_VALUE_PER_LOT * stop_pips
+        return dict(lots=0.0, risk_usd=round(risk_usd, 2), ok=False,
+                    note=(f"Stop is {stop_pips:.1f} pips. The smallest trade (0.01 lot) would risk "
+                          f"${min_risk:.2f} = {min_risk / balance * 100:.1f}% of your account, more than your "
+                          f"{risk_pct:g}% rule. Skip it, or accept the higher risk knowingly."))
+    return dict(lots=round(lots, 2), risk_usd=round(lots * C.PIP_VALUE_PER_LOT * stop_pips, 2), ok=True, note="")
+
+
+# ---------------------------------------------------------------- the full analysis
+
+@dataclass
+class Analysis:
+    status: str = "WAIT"              # BUY, SELL, BUY STOP, SELL STOP (pending order) or WAIT
+    headline: str = ""
+    bias: str = ""
+    structure: dict = field(default_factory=dict)
+    price: float = 0.0
+    zone: list = field(default_factory=list)       # confluence reasons price is at a level
+    signal: str | None = None
+    signal_tf: str | None = None
+    entry: float | None = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
+    stop_pips: float | None = None
+    target_pips: float | None = None
+    reward_risk: float | None = None
+    position: dict = field(default_factory=dict)
+    checklist: list = field(default_factory=list)   # [{"rule", "ok", "detail"}]
+    levels: list = field(default_factory=list)
+    ma21: float | None = None
+    ma8: float | None = None
+    fib: list | None = None
+    news_block: str | None = None
+
+    def to_dict(self):
+        return asdict(self)
+
+
+def _near(price: float, level: float, tol: float) -> bool:
+    return abs(price - level) <= tol
+
+
+def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFrame,
+            balance: float = C.ACCOUNT_BALANCE, risk_pct: float = C.RISK_PERCENT,
+            news_block: str | None = None) -> Analysis:
+    a = Analysis(news_block=news_block)
+    a.price = float(m15["close"].iloc[-1]) if len(m15) else float(h4["close"].iloc[-1])
+    atr4 = float(atr(h4).iloc[-1])
+    tol = 0.35 * atr4
+
+    # 1. TREND (top-down)
+    s = {"weekly": market_structure(w1), "daily": market_structure(d1), "4h": market_structure(h4)}
+    a.structure = s
+    trend = s["4h"]
+    conflict = (trend == "up" and s["daily"] == "down") or (trend == "down" and s["daily"] == "up")
+    if trend in ("up", "down") and not conflict:
+        direction = 1 if trend == "up" else -1
+        a.bias = "Look for BUYS (4H uptrend)" if direction == 1 else "Look for SELLS (4H downtrend)"
+    elif trend == "range":
+        direction = 0
+        a.bias = "Range: buy at support, sell at resistance"
+    else:
+        direction = None
+        a.bias = "No trade: " + ("4H and daily disagree" if conflict else f"4H market is {trend}")
+    a.checklist.append(dict(rule="Clear market (trend or range, not choppy)", ok=direction is not None,
+                            detail=f"Weekly {s['weekly']}, daily {s['daily']}, 4H {s['4h']}"))
+
+    # 2. LEVELS
+    a.levels = key_levels([d1.tail(250), h4.tail(300)], tol=0.5 * atr4)
+    ma21 = sma(h4["close"], 21).iloc[-1]
+    ma8 = sma(h4["close"], 8).iloc[-1]
+    a.ma21 = None if pd.isna(ma21) else round(float(ma21), 5)
+    a.ma8 = None if pd.isna(ma8) else round(float(ma8), 5)
+    fz = fib_zone(h4, trend) if direction else None
+    a.fib = [round(fz[0], 5), round(fz[1], 5)] if fz else None
+
+    support = [l for l in a.levels if l["price"] < a.price]
+    resist = [l for l in a.levels if l["price"] > a.price]
+    near_sup = [l for l in support if _near(a.price, l["price"], tol)]
+    near_res = [l for l in resist if _near(a.price, l["price"], tol)]
+
+    want = direction  # +1 buy, -1 sell, 0 range (decided by the level)
+    if direction == 0:
+        want = 1 if near_sup else (-1 if near_res else None)
+    if want == 1:
+        if near_sup:
+            a.zone.append(f"At support {near_sup[-1]['price']:.5f} ({near_sup[-1]['touches']} touches)")
+    elif want == -1:
+        if near_res:
+            a.zone.append(f"At resistance {near_res[0]['price']:.5f} ({near_res[0]['touches']} touches)")
+    if direction in (1, -1):
+        if a.ma21 and _near(a.price, a.ma21, tol):
+            a.zone.append(f"Pulled back to the 21 MA ({a.ma21:.5f})")
+        if fz and fz[0] - tol <= a.price <= fz[1] + tol:
+            a.zone.append(f"In the 50-61.8% Fibonacci zone ({fz[0]:.5f}-{fz[1]:.5f})")
+    a.checklist.append(dict(rule="Price at a key level (S/R, 21 MA or 50-61.8% Fib)", ok=bool(a.zone),
+                            detail="; ".join(a.zone) or "Price is between levels: wait for a pullback"))
+
+    # 3. SIGNAL: 4H candle first (stronger), then 15m entry candle
+    sig, tf = None, None
+    for frame, name in ((h4, "4H"), (m15, "15m")):
+        p = candle_pattern(frame)
+        if p and p["direction"] == 0 and want in (1, -1):
+            p["direction"] = want  # inside bar: trade its breakout in the trend direction
+        if p and want in (1, -1) and p["direction"] == want:
+            sig, tf = p, name
+            break
+    a.signal, a.signal_tf = (sig["name"], tf) if sig else (None, None)
+    a.checklist.append(dict(rule="Candle signal with the trend (pin bar, engulfing, inside bar, false breakout)",
+                            ok=sig is not None,
+                            detail=f"{sig['name']} on {tf}" if sig else "No signal on the last closed 4H or 15m candle"))
+
+    # News filter
+    a.checklist.append(dict(rule="No high-impact GBP/USD news close by", ok=not news_block,
+                            detail=news_block or "Clear"))
+
+    if not (direction is not None and a.zone and sig and want in (1, -1)):
+        a.status = "WAIT"
+        a.headline = a.bias if direction is None else "Waiting: " + next(c["detail"] for c in a.checklist if not c["ok"])
+        return a
+
+    # Trade plan: entry at the close of the signal candle (aggressive entry in the book),
+    # stop beyond the pattern + spread buffer, target = next opposing key level.
+    buf = C.SPREAD_PIPS * C.PIP
+    entry = a.price
+    pending = sig["name"] == "Inside bar"
+    if pending:  # book: enter on the breakout of the mother bar, not before
+        entry = sig["high"] + buf if want == 1 else sig["low"] - buf
+    if want == 1:
+        sl = sig["low"] - buf
+        targets = [l["price"] for l in resist if l["price"] > entry + buf]
+    else:
+        sl = sig["high"] + buf
+        targets = [l["price"] for l in reversed(support) if l["price"] < entry - buf]
+    risk = abs(entry - sl)
+    tp = next((t for t in targets if abs(t - entry) >= C.MIN_RR * risk), None)
+    first_target = targets[0] if targets else None
+    if tp is None and not targets:
+        tp = entry + want * C.MIN_RR * risk  # open space: no level in the way, use 2R
+    a.entry, a.stop_loss = round(entry, 5), round(sl, 5)
+    a.stop_pips = round(risk / C.PIP, 1)
+
+    rr_ok = tp is not None and (first_target is None or abs(first_target - entry) >= C.MIN_RR * risk)
+    if tp is not None:
+        a.take_profit = round(tp, 5)
+        a.target_pips = round(abs(tp - entry) / C.PIP, 1)
+        a.reward_risk = round(abs(tp - entry) / risk, 2)
+    a.checklist.append(dict(rule="Reward at least 2 x risk before the next level", ok=rr_ok,
+                            detail=(f"{a.reward_risk}:1" if a.reward_risk else "No room") +
+                            (f" (next level {first_target:.5f} is too close)" if not rr_ok and first_target else "")))
+    a.position = lot_size(balance, risk_pct, a.stop_pips)
+    a.checklist.append(dict(rule=f"Fits the {risk_pct:g}% risk rule", ok=a.position["ok"],
+                            detail=a.position["note"] or f"{a.position['lots']} lots, risking ${a.position['risk_usd']}"))
+
+    if not rr_ok:
+        a.status, a.headline = "WAIT", "Signal found but reward is under 2:1. Skip it."
+    elif news_block:
+        a.status, a.headline = "WAIT", f"Signal found but news is close: {news_block}"
+    else:
+        a.status = "BUY" if want == 1 else "SELL"
+        if pending:
+            a.status += " STOP"
+        a.headline = f"{a.status} setup: {sig['name']} on {tf} " + ("; ".join(a.zone))
+    return a

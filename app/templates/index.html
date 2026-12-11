@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ symbol }} signals</title>
+<style>
+  :root { --bg:#0f1419; --card:#182029; --text:#e6e9ec; --muted:#8a96a3; --buy:#1fa971; --sell:#e0564b; --wait:#c9a227; --line:#26313c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; } h2 { font-size:15px; margin:0 0 10px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  main { max-width:1100px; margin:0 auto; padding:20px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .wide { grid-column:1/-1; }
+  .status { font-size:34px; font-weight:700; }
+  .BUY, .BUY.STOP { color:var(--buy); } .SELL { color:var(--sell); } .WAIT { color:var(--wait); }
+  table { width:100%; border-collapse:collapse; } td { padding:6px 0; border-bottom:1px solid var(--line); } td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+  ul { margin:0; padding-left:18px; } li { margin:4px 0; }
+  .ok::before { content:"✔ "; color:var(--buy); } .no::before { content:"✘ "; color:var(--sell); }
+  .check { list-style:none; padding:0; } .check small { color:var(--muted); display:block; margin-left:20px; }
+  .muted { color:var(--muted); } a { color:#7fb4ff; }
+  button { background:#2a3846; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 14px; cursor:pointer; }
+  .warn { background:#2b2412; border:1px solid #5a4a17; color:#f0d77a; padding:10px 14px; border-radius:8px; }
+  .err { background:#2b1414; border:1px solid #5a1d1d; color:#f2a0a0; padding:10px 14px; border-radius:8px; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>{{ symbol }} trade assistant</h1>
+  <span class="muted">Account ${{ balance|int }} · risk {{ risk }}% per trade · updates every {{ minutes|int }} min · <span id="updated">loading…</span></span></div>
+  <button onclick="refreshNow(this)">Refresh now</button>
+</header>
+<main>
+  <div class="card wide" id="errbox" hidden><div class="err" id="err"></div></div>
+  <div class="card">
+    <h2>Signal</h2>
+    <div class="status" id="status">…</div>
+    <p id="headline"></p>
+    <p class="muted" id="bias"></p>
+  </div>
+  <div class="card">
+    <h2>Trade plan</h2>
+    <table id="plan"></table>
+    <p class="muted" id="plannote"></p>
+  </div>
+  <div class="card">
+    <h2>Book checklist</h2>
+    <ul class="check" id="checklist"></ul>
+  </div>
+  <div class="card">
+    <h2>AI second opinion</h2>
+    <div id="ai" class="muted">Not set up (add ANTHROPIC_API_KEY).</div>
+  </div>
+  <div class="card">
+    <h2>Key levels (daily + 4H)</h2>
+    <table id="levels"></table>
+  </div>
+  <div class="card">
+    <h2>News calendar (GBP, USD)</h2>
+    <table id="calendar"></table>
+  </div>
+  <div class="card wide">
+    <h2>Headlines</h2>
+    <ul id="news"></ul>
+  </div>
+  <div class="card wide warn">
+    These are suggestions from rules in your book, not financial advice. No system wins every trade.
+    Check the chart yourself in MetaTrader 5 before you place any order, always use the stop loss, and never risk money you cannot afford to lose.
+  </div>
+</main>
+<script>
+const fmt = (x, d=5) => x == null ? "–" : Number(x).toFixed(d);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function render(s) {
+  document.getElementById("updated").textContent = s.updated ? "last update " + new Date(s.updated).toLocaleString() : "waiting for first update";
+  const eb = document.getElementById("errbox"); eb.hidden = !s.error; document.getElementById("err").textContent = s.error || "";
+  const a = s.analysis; if (!a) return;
+  const st = document.getElementById("status"); st.textContent = a.status; st.className = "status " + a.status;
+  document.getElementById("headline").textContent = a.headline;
+  document.getElementById("bias").textContent = a.bias + " · price " + fmt(a.price);
+  const p = a.position || {};
+  document.getElementById("plan").innerHTML = a.entry ? `
+    <tr><td>${a.status.includes("STOP") ? "Pending order at" : "Entry"}</td><td>${fmt(a.entry)}</td></tr>
+    <tr><td>Stop loss (SL)</td><td>${fmt(a.stop_loss)} &nbsp;(${a.stop_pips} pips)</td></tr>
+    <tr><td>Take profit (TP)</td><td>${fmt(a.take_profit)} &nbsp;(${a.target_pips ?? "–"} pips)</td></tr>
+    <tr><td>Reward : risk</td><td>${a.reward_risk ?? "–"} : 1</td></tr>
+    <tr><td>Lot size</td><td>${p.ok ? p.lots : "too risky"}</td></tr>
+    <tr><td>Money at risk</td><td>$${p.risk_usd ?? "–"}</td></tr>` : `<tr><td>No trade right now</td><td></td></tr>`;
+  document.getElementById("plannote").textContent = (p.note || "") + (a.signal ? ` Signal: ${a.signal} on ${a.signal_tf}.` : "");
+  document.getElementById("checklist").innerHTML = a.checklist.map(c =>
+    `<li class="${c.ok ? "ok" : "no"}">${esc(c.rule)}<small>${esc(c.detail)}</small></li>`).join("");
+  const near = [...a.levels].sort((x, y) => Math.abs(x.price - a.price) - Math.abs(y.price - a.price)).slice(0, 8).sort((x, y) => y.price - x.price);
+  document.getElementById("levels").innerHTML = near.map(l =>
+    `<tr><td>${l.price > a.price ? "Resistance" : "Support"} · ${l.touches} touch${l.touches > 1 ? "es" : ""}</td><td>${fmt(l.price)}</td></tr>`).join("")
+    + `<tr><td>21 MA (4H)</td><td>${fmt(a.ma21)}</td></tr><tr><td>8 MA (4H)</td><td>${fmt(a.ma8)}</td></tr>`
+    + (a.fib ? `<tr><td>Fib 50–61.8% zone</td><td>${fmt(a.fib[0])} – ${fmt(a.fib[1])}</td></tr>` : "");
+  const ai = s.ai, box = document.getElementById("ai");
+  if (ai && ai.error) box.textContent = ai.error;
+  else if (ai) box.innerHTML = `<p><b class="${ai.verdict === "agree" ? "BUY" : ai.verdict === "caution" ? "WAIT" : "SELL"}">${esc(ai.verdict.replace("_", " ").toUpperCase())}</b> · GBP news ${esc(ai.gbp_news_tone)}, USD news ${esc(ai.usd_news_tone)}</p>
+      <p style="color:var(--text)">${esc(ai.summary)}</p><ul>${ai.news_points.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`;
+  const upcoming = s.calendar.filter(e => !e.time || new Date(e.time) > Date.now() - 3600e3).slice(0, 10);
+  document.getElementById("calendar").innerHTML = upcoming.map(e => e.error ? `<tr><td>${esc(e.error)}</td></tr>` :
+    `<tr><td>${e.impact === "High" ? "🔴" : "🟠"} ${esc(e.currency)} ${esc(e.title)}</td><td>${new Date(e.time).toLocaleString([], {weekday:"short", hour:"2-digit", minute:"2-digit"})}</td></tr>`).join("") || "<tr><td>Nothing big this week</td></tr>";
+  document.getElementById("news").innerHTML = s.headlines.map(h =>
+    `<li>${h.url ? `<a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.headline)}</a>` : esc(h.headline)} <span class="muted">${esc(h.source)}</span></li>`).join("") || "<li class='muted'>Add FINNHUB_API_KEY to see headlines.</li>";
+}
+async function load() { const r = await fetch("/api/state"); if (r.ok) render(await r.json()); }
+async function refreshNow(b) { b.disabled = true; b.textContent = "Refreshing…"; const r = await fetch("/api/refresh", {method:"POST"}); if (r.ok) render(await r.json()); b.disabled = false; b.textContent = "Refresh now"; }
+load(); setInterval(load, 60000);
+</script>
+</body>
+</html>

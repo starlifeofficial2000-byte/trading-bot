@@ -30,7 +30,7 @@ Every 15 minutes it:
 # 1. install Docker (once)
 curl -fsSL https://get.docker.com | sh
 # 2. get the code
-git clone https://github.com/<your-user>/gbpusd-signals.git && cd gbpusd-signals
+git clone https://github.com/starlifeofficial2000-byte/trading-bot.git && cd trading-bot
 # 3. add your keys and a password
 cp .env.example .env && nano .env
 # 4. start it (it restarts by itself after a reboot)

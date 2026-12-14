@@ -1,4 +1,4 @@
-"""Phone alerts through a Telegram bot and/or the Flutter phone app (Firebase push, see push.py).
+"""Phone alerts through a Telegram bot, WhatsApp (see whatsapp.py) and/or the Flutter phone app (Firebase push, see push.py).
 
 Two kinds of alert:
   - HEADS-UP: the trend is clear and price has reached a key level in the trend direction.
@@ -19,7 +19,7 @@ import httpx
 
 import re
 
-from . import config as C, push
+from . import config as C, push, whatsapp
 
 log = logging.getLogger("signals.notify")
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -38,7 +38,7 @@ def enabled() -> bool:
 
 
 def any_enabled() -> bool:
-    return enabled() or push.enabled()
+    return enabled() or whatsapp.enabled() or push.enabled()
 
 
 def plain(text: str) -> str:
@@ -47,12 +47,13 @@ def plain(text: str) -> str:
 
 
 def send_all(text: str, kind: str = "info") -> bool:
-    """Send to Telegram and to the phone app. True if at least one got it."""
+    """Send to Telegram, WhatsApp and the phone app. True if at least one got it."""
     lines = plain(text).strip().split("\n", 1)
     title, body = lines[0], (lines[1].strip() if len(lines) > 1 else "")
     sent_tg = send(text)
+    sent_wa = whatsapp.send(text)
     sent_push = push.send(title, body, kind) > 0
-    return sent_tg or sent_push
+    return sent_tg or sent_wa or sent_push
 
 
 def _call(method: str, **params) -> dict:

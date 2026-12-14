@@ -400,7 +400,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final r = await Api.instance.testAlert();
       final problem = r['push_problem'];
       _snack(
-        'Sent to ${r['phones']} phone(s)${r['telegram'] == true ? ' and Telegram' : ''}'
+        'Sent to ${r['phones']} phone(s)${r['telegram'] == true ? ' and Telegram' : ''}${r['whatsapp'] == true ? ' and WhatsApp' : ''}'
         '${problem != null ? '. App: $problem' : ''}',
       );
     } on LoggedOut {

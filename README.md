@@ -64,6 +64,19 @@ Setup:
 3. Open your new bot in Telegram and press **Start** (or send it any message).
 4. Restart: `docker compose up -d --build`, then press **Test phone alert** on the website.
 
+## WhatsApp alerts (free)
+The same heads-up and signal messages can go to your own WhatsApp through
+[CallMeBot](https://www.callmebot.com/blog/free-api-whatsapp-messages/) (free for personal use).
+1. Open that CallMeBot page and save the phone number it shows in your phone's contacts
+   (CallMeBot changes it sometimes, so take it from the page).
+2. Send that contact this WhatsApp message: `I allow callmebot to send me messages`
+3. It replies with your API key (it can take a few minutes). In `.env` set
+   `WHATSAPP_PHONE=+233...` (your own number with country code) and `WHATSAPP_APIKEY=...`.
+4. Restart: `docker compose up -d --build`, then press **Test phone alert** on the website.
+
+To get alerts on WhatsApp only, leave `TELEGRAM_BOT_TOKEN=` empty. Telegram, WhatsApp and the phone
+app can all run together.
+
 ## Phone app with notifications (Flutter, Android)
 A real Android app in `mobile_app/` shows the signal and live price and sends phone notifications
 for every heads-up and signal. Setup steps: [mobile_app/README.md](mobile_app/README.md).

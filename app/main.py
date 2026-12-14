@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Stre
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
 
-from . import ai, config as C, data, engine, notify, push, stream
+from . import ai, config as C, data, engine, notify, push, stream, whatsapp
 
 log = logging.getLogger("signals")
 app = FastAPI(title="GBP/USD signals")
@@ -319,7 +319,7 @@ async def price_stream(request: Request):
 @app.get("/api/push-status")
 async def push_status(request: Request):
     require_login(request)
-    return {**push.status(), "telegram": notify.enabled(), "stream": stream.STATUS | {"live": stream.live()}}
+    return {**push.status(), "telegram": notify.enabled(), "whatsapp": whatsapp.enabled(), "stream": stream.STATUS | {"live": stream.live()}}
 
 
 CHART_TF = {"15min": 96, "4h": 120, "1day": 120}   # candles shown: 24 hours of 15m, 20 days of 4H, ~4 months daily
@@ -387,13 +387,14 @@ def forming_candle(rows: list, tf: str, now: float | None = None) -> list | None
 async def test_alert(request: Request):
     require_login(request)
     if not notify.any_enabled():
-        raise HTTPException(400, "Add TELEGRAM_BOT_TOKEN to .env or firebase-key.json for the phone app first")
+        raise HTTPException(400, "Add WHATSAPP_APIKEY or TELEGRAM_BOT_TOKEN to .env, or firebase-key.json for the phone app first")
     text = f"✅ Test from your {C.SYMBOL} assistant\nAlerts are working."
     tg = await asyncio.to_thread(notify.send, text) if notify.enabled() else False
+    wa = await asyncio.to_thread(whatsapp.send, text) if whatsapp.enabled() else False
     phones = await asyncio.to_thread(push.send, f"✅ Test from your {C.SYMBOL} assistant",
                                      "Alerts are working.", "test") if push.enabled() else 0
-    if not tg and not phones:
-        raise HTTPException(400, "Could not send. For Telegram: send any message to your bot first. "
+    if not tg and not wa and not phones:
+        raise HTTPException(400, "Could not send. For WhatsApp: check WHATSAPP_PHONE and WHATSAPP_APIKEY. For Telegram: send any message to your bot first. "
                                  "For the app: log in on the phone and allow notifications.")
     problem = None
     if not phones:
@@ -401,7 +402,7 @@ async def test_alert(request: Request):
                    if not push.enabled() else
                    "No phone registered: open the app menu > Why no notifications? > Register again"
                    if not push.devices() else push.LAST.get("error") or "Firebase did not accept it")
-    return {"ok": True, "telegram": tg, "phones": phones, "push_problem": problem,
+    return {"ok": True, "telegram": tg, "whatsapp": wa, "phones": phones, "push_problem": problem,
             "chat_id": notify.chat_id() if notify.enabled() else None}
 
 

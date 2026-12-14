@@ -1,6 +1,7 @@
 // Live GBP/USD candlestick chart with the trade plan and past alerts drawn on it.
 //
 //  - Candles: last 24 hours (15m), 20 days (4H) or ~4 months (daily) from your server.
+//  - The last candle is the one still forming: it moves with the live price (every 2.5 minutes).
 //  - Blue dashed line: live price.
 //  - When there is a trade: white line = entry, red = stop loss, green = take profit.
 //  - Arrows: every 🚨 signal (solid) and 👀 heads-up (outline) the server found,
@@ -30,7 +31,7 @@ class _ChartCardState extends State<ChartCard> {
   void initState() {
     super.initState();
     _load();
-    timer = Timer.periodic(const Duration(seconds: 30), (_) => _load());
+    timer = Timer.periodic(const Duration(seconds: 20), (_) => _load());
     sub = Api.instance.onNewAlert.stream.listen((_) => _load());
   }
 
@@ -76,6 +77,17 @@ class _ChartCardState extends State<ChartCard> {
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
+                if (data?['live_time'] != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(
+                      '● live ${hms(data!['live_time'])}',
+                      style: const TextStyle(
+                        color: Color(0xFF60A5FA),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
                 const Spacer(),
                 SegmentedButton<String>(
                   showSelectedIcon: false,
@@ -120,6 +132,7 @@ class _ChartCardState extends State<ChartCard> {
                         plan: (data!['plan'] as Map?) ?? {},
                         markers: ((data!['markers'] as List?) ?? [])
                             .cast<Map>(),
+                        forming: data!['forming'] == true,
                       ),
                     ),
             ),
@@ -140,6 +153,12 @@ class _ChartCardState extends State<ChartCard> {
       ),
     );
   }
+}
+
+String hms(String iso) {
+  final t = DateTime.parse(iso).toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(t.hour)}:${two(t.minute)}';
 }
 
 class _Key extends StatelessWidget {
@@ -184,7 +203,9 @@ class ChartPainter extends CustomPainter {
     required this.live,
     required this.plan,
     required this.markers,
+    this.forming = false,
   });
+  final bool forming; // last candle is still open
   final List<Candle> candles;
   final double? live;
   final Map plan;
@@ -249,7 +270,9 @@ class ChartPainter extends CustomPainter {
     for (var i = 0; i < candles.length; i++) {
       final c = candles[i];
       final up = c.close >= c.open;
-      final paint = Paint()..color = up ? green : red;
+      final open = forming && i == candles.length - 1;
+      final paint = Paint()
+        ..color = (up ? green : red).withValues(alpha: open ? 0.6 : 1);
       canvas.drawLine(
         Offset(x(i), y(c.high)),
         Offset(x(i), y(c.low)),

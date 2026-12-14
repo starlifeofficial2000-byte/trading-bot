@@ -8,6 +8,7 @@ import hmac
 import logging
 import secrets
 import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -34,7 +35,7 @@ _lock = asyncio.Lock()
 PERIOD = {"15min": 900, "4h": 4 * 3600, "1day": 86400, "1week": 86400}  # weekly: check once a day
 SIZE = {"15min": 200, "4h": 400, "1day": 300, "1week": 150}
 CANDLE_DELAY = 45     # seconds after a candle closes before asking for it (lets the data provider catch up)
-PRICE_EVERY = 180     # live price every 3 minutes
+PRICE_EVERY = 150     # live price every 2.5 minutes (see README "API usage")
 
 
 # ------------------------------------------------------------------ login (cookie, works in installed apps)
@@ -108,16 +109,31 @@ def _refresh_sync(force: bool = False):
         _last_ai.update(t=time.time(), status=res["status"])
 
 
-def _price_sync():
-    STATE["live_price"] = data.live_price()
+TICKS: deque = deque(maxlen=800)   # (unix time, price) of recent live prices, for the forming candle
+
+
+def _set_price(price: float | None):
+    if price is None:
+        return
+    STATE["live_price"] = price
     STATE["live_time"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    TICKS.append((time.time(), price))
+
+
+def _price_sync():
+    _set_price(data.live_price())
 
 
 async def refresh(force: bool = False):
     async with _lock:
         try:
             await asyncio.to_thread(_refresh_sync, force)
-            await asyncio.to_thread(_price_sync)
+            # the 15m download already holds the current price, so no extra price call is needed
+            forming = _cache["15min"][1].attrs.get("forming") if "15min" in _cache else None
+            if forming:
+                _set_price(forming["close"])
+            else:
+                await asyncio.to_thread(_price_sync)
         except Exception as e:
             log.exception("refresh failed")
             STATE["error"] = str(e)
@@ -283,14 +299,52 @@ async def chart(request: Request, tf: str = "15min"):
         raise HTTPException(400, "tf must be 15min, 4h or 1day")
     hit = _cache.get(tf)
     rows = []
+    forming = False
     if hit is not None:
         df = hit[1].tail(CHART_TF[tf])
         rows = [[int(t.timestamp()), round(o, 5), round(h, 5), round(lo, 5), round(c, 5)]
                 for t, o, h, lo, c in zip(df["time"], df["open"], df["high"], df["low"], df["close"])]
+        live = forming_candle(rows, tf)
+        if live:
+            rows.append(live)
+            forming = True
     a = STATE["analysis"] or {}
     plan = {k: a.get(k) for k in ("status", "entry", "stop_loss", "take_profit", "price")}
-    return {"tf": tf, "candles": rows, "live_price": STATE["live_price"], "plan": plan,
-            "markers": await asyncio.to_thread(notify.history)}
+    return {"tf": tf, "candles": rows, "forming": forming, "live_price": STATE["live_price"],
+            "live_time": STATE["live_time"], "plan": plan, "markers": await asyncio.to_thread(notify.history)}
+
+
+def forming_candle(rows: list, tf: str, now: float | None = None) -> list | None:
+    """The candle that is still open, built from what we already have (no extra API calls):
+    closed 15m candles and the 15m download's forming candle inside its time, plus live prices."""
+    if len(rows) < 2 or not STATE["live_price"] or not market_open(datetime.now(timezone.utc)):
+        return None
+    now = now or time.time()
+    step = rows[-1][0] - rows[-2][0]
+    start = rows[-1][0] + step
+    if now < start or now >= start + step:
+        return None          # the last candle on the chart is not the one right before now
+    prices: list[tuple[float, float, float, float]] = []   # (open, high, low, close) pieces in time order
+    m15 = _cache.get("15min")
+    if m15 is not None and tf != "15min":
+        df = m15[1]
+        for t, o, h, lo, c in zip(df["time"], df["open"], df["high"], df["low"], df["close"]):
+            if t.timestamp() >= start:
+                prices.append((o, h, lo, c))
+    if m15 is not None:
+        f = m15[1].attrs.get("forming")
+        if f and f["time"].timestamp() >= start:
+            prices.append((f["open"], f["high"], f["low"], f["close"]))
+    for t, p in TICKS:
+        if t >= start:
+            prices.append((p, p, p, p))
+    if not prices:
+        prices = [(rows[-1][4],) * 4]
+    o = prices[0][0]
+    hi = max(x[1] for x in prices)
+    lo = min(x[2] for x in prices)
+    c = STATE["live_price"]
+    return [int(start), round(o, 5), round(max(hi, c), 5), round(min(lo, c), 5), round(c, 5)]
 
 
 @app.post("/api/test-alert")

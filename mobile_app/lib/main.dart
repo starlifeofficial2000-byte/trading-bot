@@ -5,78 +5,29 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chart.dart';
+// Firebase only exists in the Android app. In Chrome the web file is used instead,
+// so no Firebase code runs there at all.
+import 'notifications_phone.dart'
+    if (dart.library.js_interop) 'notifications_web.dart'
+    as notif;
+
+/// Shown on the login screen, so you can tell which version is running.
+const appVersion = '1.3';
 
 /// Your website. Change it here or on the login screen.
 const defaultServer = 'http://62.238.62.136:8000';
-
-const channel = AndroidNotificationChannel(
-  'signals', // must match channel_id in app/push.py on the server
-  'Trading signals',
-  description: 'Heads-up and trade signals for GBP/USD',
-  importance: Importance.max,
-);
-final localNotifications = FlutterLocalNotificationsPlugin();
-
-Future<void> _setUpNotifications() async {
-  await Firebase.initializeApp(); // reads android/app/google-services.json
-  FirebaseMessaging.onBackgroundMessage(_onBackgroundMessage);
-
-  await localNotifications.initialize(
-    settings: const InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-    ),
-  );
-  await localNotifications
-      .resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin
-      >()
-      ?.createNotificationChannel(channel);
-
-  // Android only shows a notification by itself when the app is closed.
-  // When the app is open, show it ourselves.
-  FirebaseMessaging.onMessage.listen((m) {
-    final title = m.notification?.title ?? m.data['title'];
-    final body = m.notification?.body ?? m.data['body'];
-    localNotifications.show(
-      id: DateTime.now().millisecondsSinceEpoch ~/ 1000 % 100000,
-      title: title,
-      body: body,
-      notificationDetails: NotificationDetails(
-        android: AndroidNotificationDetails(
-          channel.id,
-          channel.name,
-          channelDescription: channel.description,
-          importance: Importance.max,
-          priority: Priority.high,
-          styleInformation: BigTextStyleInformation(body ?? ''),
-        ),
-      ),
-    );
-    Api.instance.onNewAlert.add(null); // reload the screen
-  });
-}
-
-/// Runs when a notification arrives while the app is closed.
-/// Android shows it by itself, so there is nothing to do here.
-@pragma('vm:entry-point')
-Future<void> _onBackgroundMessage(RemoteMessage message) async {
-  await Firebase.initializeApp();
-}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Notifications only exist in the Android app. In Chrome (flutter run -d chrome)
   // the app runs without them, so you can test the screens and the chart.
-  if (!kIsWeb) await _setUpNotifications();
+  await notif.setUp(() => Api.instance.onNewAlert.add(null));
 
   await Api.instance.load();
   runApp(const SignalsApp());
@@ -228,21 +179,17 @@ class Api {
   );
 
   /// Ask for notification permission and give the server this phone's Firebase token.
-  /// (getToken works with the server's FCM HTTP v1 sender; the newer FID API is not needed.)
-  // ignore_for_file: deprecated_member_use
   Future<String> registerForNotifications() async {
     if (kIsWeb) {
       return 'Test mode in Chrome: notifications only work in the Android app.';
     }
-    final fm = FirebaseMessaging.instance;
-    final perm = await fm.requestPermission();
-    if (perm.authorizationStatus == AuthorizationStatus.denied) {
+    if (!await notif.requestPermission()) {
       return 'Notifications are off. Turn them on in Android Settings > Apps > GBP/USD Signals.';
     }
-    final fcm = await fm.getToken();
+    final fcm = await notif.token();
     if (fcm == null) return 'Could not get a notification token from Firebase.';
     await _sendToken(fcm);
-    _tokenWatch ??= fm.onTokenRefresh.listen(
+    _tokenWatch ??= notif.tokenRefresh().listen(
       (t) => _sendToken(t).catchError((_) {}),
     );
     return '';
@@ -345,6 +292,13 @@ class _LoginPageState extends State<LoginPage> {
           FilledButton(
             onPressed: busy ? null : _login,
             child: Text(busy ? 'Logging in…' : 'Log in'),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              'App version $appVersion${kIsWeb ? ' (Chrome test)' : ''}',
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
+            ),
           ),
           if (error.isNotEmpty)
             Padding(
@@ -463,10 +417,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _snack('Notifications only work in the Android app.');
       return;
     }
-    final perm = await FirebaseMessaging.instance.getNotificationSettings();
-    final allowed =
-        perm.authorizationStatus == AuthorizationStatus.authorized ||
-        perm.authorizationStatus == AuthorizationStatus.provisional;
+    final allowed = await notif.allowed();
     lines.add((
       allowed,
       allowed ? 'Notifications allowed on this phone' : 'Notifications are OFF for this app: Android Settings > Apps > GBP/USD Signals > Notifications',

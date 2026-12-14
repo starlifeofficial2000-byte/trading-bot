@@ -32,6 +32,18 @@ Copy the file you downloaded to `mobile_app/android/app/google-services.json` on
    ```
 Keep this file private: it lets anyone send notifications from your Firebase project. It is in `.gitignore`, so it is never uploaded to GitHub.
 
+## Try it in Chrome first (optional)
+Your VPS needs the latest version for this (`git pull` + `docker compose up -d --build`), because it
+has to allow Chrome on your PC to talk to it. Then on your PC:
+```powershell
+cd trading-bot\mobile_app
+flutter pub get
+flutter run -d chrome
+```
+Chrome opens with the app. Log in and check the screens and the chart. In Chrome there are no
+notifications, and the chart reloads every 30 seconds instead of moving with every tick.
+Both work in the Android app. Press `q` in PowerShell to stop.
+
 ## 4. Build the app on your PC
 1. Install Flutter: <https://docs.flutter.dev/get-started/install/windows/mobile> (it also asks you to install Android Studio, which brings the Android SDK).
 2. Check it: open PowerShell and run `flutter doctor`. Fix anything with a red ✗ in the Android lines.

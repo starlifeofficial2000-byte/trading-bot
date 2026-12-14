@@ -30,3 +30,12 @@ def test_sse_sends_live_price(monkeypatch):
                 ev = json.loads(line[6:])
                 break
     assert ev["p"] == 1.2701 and ev["live"] is False
+
+
+def test_localhost_may_call_api_for_chrome_testing():
+    c = TestClient(main.app)
+    pre = {"Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"}
+    ok = c.options("/api/login", headers={"Origin": "http://localhost:53122", **pre})
+    assert ok.headers.get("access-control-allow-origin") == "http://localhost:53122"
+    bad = c.options("/api/login", headers={"Origin": "http://evil.example", **pre})
+    assert "access-control-allow-origin" not in bad.headers

@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
@@ -25,15 +26,7 @@ const channel = AndroidNotificationChannel(
 );
 final localNotifications = FlutterLocalNotificationsPlugin();
 
-/// Runs when a notification arrives while the app is closed.
-/// Android shows it by itself, so there is nothing to do here.
-@pragma('vm:entry-point')
-Future<void> _onBackgroundMessage(RemoteMessage message) async {
-  await Firebase.initializeApp();
-}
-
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+Future<void> _setUpNotifications() async {
   await Firebase.initializeApp(); // reads android/app/google-services.json
   FirebaseMessaging.onBackgroundMessage(_onBackgroundMessage);
 
@@ -70,6 +63,20 @@ Future<void> main() async {
     );
     Api.instance.onNewAlert.add(null); // reload the screen
   });
+}
+
+/// Runs when a notification arrives while the app is closed.
+/// Android shows it by itself, so there is nothing to do here.
+@pragma('vm:entry-point')
+Future<void> _onBackgroundMessage(RemoteMessage message) async {
+  await Firebase.initializeApp();
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Notifications only exist in the Android app. In Chrome (flutter run -d chrome)
+  // the app runs without them, so you can test the screens and the chart.
+  if (!kIsWeb) await _setUpNotifications();
 
   await Api.instance.load();
   runApp(const SignalsApp());
@@ -169,7 +176,9 @@ class Api {
 
   /// Keep a connection open to /api/stream and pass every price on to [ticks].
   void startStream() {
-    if (_streaming) return;
+    // In Chrome the http package waits for the whole response, so a never-ending
+    // stream would never arrive. The chart still reloads every 30 seconds there.
+    if (_streaming || kIsWeb) return;
     _streaming = true;
     () async {
       while (_streaming && token != null) {
@@ -222,6 +231,9 @@ class Api {
   /// (getToken works with the server's FCM HTTP v1 sender; the newer FID API is not needed.)
   // ignore_for_file: deprecated_member_use
   Future<String> registerForNotifications() async {
+    if (kIsWeb) {
+      return 'Test mode in Chrome: notifications only work in the Android app.';
+    }
     final fm = FirebaseMessaging.instance;
     final perm = await fm.requestPermission();
     if (perm.authorizationStatus == AuthorizationStatus.denied) {
@@ -447,6 +459,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Shows each link in the chain from the server to this phone, so a broken one is easy to spot.
   Future<void> _checkNotifications() async {
     final lines = <(bool, String)>[];
+    if (kIsWeb) {
+      _snack('Notifications only work in the Android app.');
+      return;
+    }
     final perm = await FirebaseMessaging.instance.getNotificationSettings();
     final allowed =
         perm.authorizationStatus == AuthorizationStatus.authorized ||

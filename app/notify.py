@@ -10,8 +10,10 @@ Each alert is sent once. The same heads-up is not repeated for 4 hours.
 from __future__ import annotations
 
 import html
+import json
 import logging
 import time
+from pathlib import Path
 
 import httpx
 
@@ -24,6 +26,9 @@ API = "https://api.telegram.org/bot{token}/{method}"
 HEADS_UP_COOLDOWN = 4 * 3600
 
 _sent: dict[str, float] = {}       # alert key -> time sent
+_logged: dict[str, float] = {}     # alert key -> time written to the history
+HISTORY_FILE = Path(C.DATA_DIR) / "alerts.json"
+HISTORY_MAX = 100
 _chat = {"id": C.TELEGRAM_CHAT_ID}
 
 
@@ -133,17 +138,43 @@ def build_alert(a: dict) -> tuple[str, str, bool] | None:
     return None
 
 
+def history() -> list[dict]:
+    """Past heads-ups and signals (newest last), shown as arrows on the app's chart."""
+    try:
+        return json.loads(HISTORY_FILE.read_text())
+    except (FileNotFoundError, ValueError):
+        return []
+
+
+def _due(book: dict, key: str, is_signal: bool, now: float) -> bool:
+    last = book.get(key)
+    return not (last and (is_signal or now - last < HEADS_UP_COOLDOWN))
+
+
+def record(a: dict, key: str, is_signal: bool):
+    item = {"time": int(time.time()), "kind": "signal" if is_signal else "headsup",
+            "status": a.get("status"), "side": a.get("side") or (a.get("status") or "").split(" ")[0],
+            "price": a.get("price"), "entry": a.get("entry"), "stop_loss": a.get("stop_loss"),
+            "take_profit": a.get("take_profit"), "signal": a.get("signal")}
+    try:
+        HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        HISTORY_FILE.write_text(json.dumps((history() + [item])[-HISTORY_MAX:]))
+    except OSError:
+        log.warning("Could not save alert history", exc_info=True)
+
+
 def maybe_alert(a: dict) -> str | None:
-    """Send an alert if this analysis deserves one we haven't sent yet. Returns the key sent."""
-    if not any_enabled():
-        return None
+    """Send an alert if this analysis deserves one we haven't sent yet. Returns the key sent.
+    Every new heads-up and signal is also saved to the history, even with no phone set up."""
     alert = build_alert(a)
     if not alert:
         return None
     key, msg, is_signal = alert
     now = time.time()
-    last = _sent.get(key)
-    if last and (is_signal or now - last < HEADS_UP_COOLDOWN):
+    if _due(_logged, key, is_signal, now):
+        _logged[key] = now
+        record(a, key, is_signal)
+    if not any_enabled() or not _due(_sent, key, is_signal, now):
         return None
     if send_all(msg, "signal" if is_signal else "headsup"):
         _sent[key] = now

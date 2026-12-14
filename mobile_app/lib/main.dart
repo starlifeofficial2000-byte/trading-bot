@@ -12,6 +12,8 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'chart.dart';
+
 /// Your website. Change it here or on the login screen.
 const defaultServer = 'http://62.238.62.136:8000';
 
@@ -147,6 +149,21 @@ class Api {
         .post(_u('/api/refresh'), headers: _headers)
         .timeout(const Duration(seconds: 90)),
   );
+
+  Future<Map<String, dynamic>> chart(String tf) async => await _check(
+    await http
+        .get(_u('/api/chart?tf=$tf'), headers: _headers)
+        .timeout(const Duration(seconds: 20)),
+  );
+
+  Future<Map<String, dynamic>> pushStatus() async => await _check(
+    await http
+        .get(_u('/api/push-status'), headers: _headers)
+        .timeout(const Duration(seconds: 20)),
+  );
+
+  /// Result of the last try to register this phone for notifications ('' = OK).
+  String registerResult = 'not tried yet';
 
   Future<Map<String, dynamic>> testAlert() async => await _check(
     await http
@@ -303,10 +320,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     sub = Api.instance.onNewAlert.stream.listen((_) => _load());
     Api.instance
         .registerForNotifications()
-        .then((msg) => setState(() => notice = msg))
-        .catchError(
-          (e) => setState(() => notice = '$e'.replaceFirst('Exception: ', '')),
-        );
+        .then((msg) {
+          Api.instance.registerResult = msg;
+          if (mounted) setState(() => notice = msg);
+        })
+        .catchError((e) {
+          final msg = '$e'.replaceFirst('Exception: ', '');
+          Api.instance.registerResult = msg;
+          if (mounted) setState(() => notice = msg);
+        });
   }
 
   @override
@@ -350,14 +372,109 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _test() async {
     try {
       final r = await Api.instance.testAlert();
+      final problem = r['push_problem'];
       _snack(
-        'Sent to ${r['phones']} phone(s)${r['telegram'] == true ? ' and Telegram' : ''}',
+        'Sent to ${r['phones']} phone(s)${r['telegram'] == true ? ' and Telegram' : ''}'
+        '${problem != null ? '. App: $problem' : ''}',
       );
     } on LoggedOut {
       _toLogin();
     } catch (e) {
       _snack('$e'.replaceFirst('Exception: ', ''));
     }
+  }
+
+  /// Shows each link in the chain from the server to this phone, so a broken one is easy to spot.
+  Future<void> _checkNotifications() async {
+    final lines = <(bool, String)>[];
+    final perm = await FirebaseMessaging.instance.getNotificationSettings();
+    final allowed =
+        perm.authorizationStatus == AuthorizationStatus.authorized ||
+        perm.authorizationStatus == AuthorizationStatus.provisional;
+    lines.add((
+      allowed,
+      allowed ? 'Notifications allowed on this phone' : 'Notifications are OFF for this app: Android Settings > Apps > GBP/USD Signals > Notifications',
+    ));
+    final reg = Api.instance.registerResult;
+    lines.add((
+      reg.isEmpty,
+      reg.isEmpty
+          ? 'This phone is registered with your server'
+          : 'Phone registration: $reg',
+    ));
+    try {
+      final st = await Api.instance.pushStatus();
+      final key = st['key_file'] == true;
+      lines.add((
+        key,
+        key ? 'Server has firebase-key.json' : 'Server has NO firebase-key.json: upload it next to docker-compose.yml, then run docker compose up -d --build',
+      ));
+      final n = st['devices'] ?? 0;
+      lines.add((n > 0, 'Phones saved on the server: $n'));
+      final last = (st['last'] as Map?) ?? {};
+      if (last['time'] != null) {
+        final err = last['error'];
+        lines.add((
+          err == null,
+          err == null
+              ? 'Last notification sent OK to ${last['sent']} phone(s)'
+              : 'Last send failed: $err',
+        ));
+      } else {
+        lines.add((true, 'No notification sent since the server started'));
+      }
+    } on LoggedOut {
+      _toLogin();
+      return;
+    } catch (e) {
+      lines.add((false, 'Server check failed: $e'));
+    }
+    lines.add((
+      true,
+      'Still nothing? Settings > Apps > GBP/USD Signals > Battery > Unrestricted',
+    ));
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Notification check'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (ok, text) in lines)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    ok ? Icons.check_circle : Icons.error,
+                    color: ok ? green : red,
+                  ),
+                  title: Text(text),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              final msg = await Api.instance
+                  .registerForNotifications()
+                  .catchError((e) => '$e'.replaceFirst('Exception: ', ''));
+              Api.instance.registerResult = msg;
+              if (mounted) setState(() => notice = msg);
+              _snack(msg.isEmpty ? 'Phone registered again' : msg);
+            },
+            child: const Text('Register again'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _snack(String m) =>
@@ -377,6 +494,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 await _run(Api.instance.refresh);
               } else if (v == 'test') {
                 await _test();
+              } else if (v == 'check') {
+                await _checkNotifications();
               } else if (v == 'logout') {
                 await Api.instance.logout();
                 _toLogin();
@@ -387,6 +506,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               PopupMenuItem(
                 value: 'test',
                 child: Text('Send test notification'),
+              ),
+              PopupMenuItem(
+                value: 'check',
+                child: Text('Why no notifications?'),
               ),
               PopupMenuItem(value: 'logout', child: Text('Log out')),
             ],
@@ -407,6 +530,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 child: Center(child: CircularProgressIndicator()),
               ),
             if (s != null) _PriceCard(s!),
+            if (s != null) const ChartCard(),
             if (a != null) _SignalCard(a),
             if (a != null) _ChecklistCard(a),
             const Padding(

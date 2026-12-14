@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.danieltrading.signals_app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37 // flutter_local_notifications and androidx.core need 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

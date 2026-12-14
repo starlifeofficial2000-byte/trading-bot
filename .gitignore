@@ -6,3 +6,4 @@ data/*.csv
 trades.csv
 firebase-key.json
 data/devices.json
+data/alerts.json

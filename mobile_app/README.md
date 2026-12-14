@@ -52,9 +52,17 @@ Keep this file private: it lets anyone send notifications from your Firebase pro
 2. Tap **Allow** when it asks for notifications.
 3. Tap the ⋮ menu → **Send test notification**. You should get "✅ Test from your GBP/USD assistant".
 
+The **Chart** card shows the last 24 hours of 15m candles (tap 4H or 1D to switch). A blue dashed line
+marks the live price. When there is a trade, white/red/green lines mark entry, stop loss and take profit.
+Every signal is a solid arrow on the candle where it came (green up = buy, red down = sell), and every
+heads-up an orange outline arrow.
+
 You stay logged in for 30 days. The screen updates every 30 seconds, or pull down to refresh.
 
 ## If something goes wrong
+First tap ⋮ → **Why no notifications?** It checks each step (phone permission, phone registered,
+key on the server, last send) and shows a red mark on the one that is broken.
+
 - **"Phone saved, but the server has no firebase-key.json yet"**: step 3 is missing, or the file
   has another name, or you didn't run `docker compose up -d --build` after uploading it.
 - **"Cannot reach the website"**: check the address starts with `http://` and ends with `:8000`,
@@ -65,7 +73,13 @@ You stay logged in for 30 days. The screen updates every 30 seconds, or pull dow
 - **No notifications at all**: Android Settings → Apps → GBP/USD Signals → Notifications → on.
   Some phones (Tecno, Infinix, Xiaomi, Samsung) also need Battery → **No restrictions** for the app.
 
+## Update the app after a new version
+1. VPS: `cd trading-bot`, `git pull`, `docker compose up -d --build`
+2. PC: in `trading-bot` run `git pull`, then in `mobile_app` run `flutter build apk --release` and install the new APK over the old one (you stay logged in).
+
 ## What changed on the server
 - `POST /api/login` gives the app a login token (same password as the website).
 - `POST /api/devices` saves the phone's Firebase token in `data/devices.json` (kept across restarts).
+- `GET /api/chart?tf=15min|4h|1day` gives the app recent candles (from memory, no extra Twelve Data calls), the trade plan and past alerts (`data/alerts.json`).
+- `GET /api/push-status` feeds the "Why no notifications?" screen.
 - When an alert fires, `app/notify.py` sends it to Telegram and to every saved phone (`app/push.py`).

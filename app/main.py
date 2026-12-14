@@ -14,12 +14,17 @@ from pathlib import Path
 
 from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
 
 from . import ai, config as C, data, engine, notify, push, stream
 
 log = logging.getLogger("signals")
 app = FastAPI(title="GBP/USD signals")
+# Lets the phone app run in Chrome on your PC for testing (flutter run -d chrome, any localhost port).
+# Only localhost may call the API from another page, and it still needs your login token.
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+                   allow_methods=["*"], allow_headers=["Authorization", "Content-Type"])
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
 templates = Jinja2Templates(directory=str(HERE / "templates"))

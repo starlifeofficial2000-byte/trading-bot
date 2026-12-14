@@ -31,6 +31,8 @@ TELEGRAM_CHAT_ID = _env("TELEGRAM_CHAT_ID", "")
 # Phone app notifications through Firebase (see mobile_app/README.md)
 FIREBASE_KEY_FILE = _env("FIREBASE_KEY_FILE", "firebase-key.json")
 DATA_DIR = _env("DATA_DIR", "data")
+# Live tick-by-tick price from Finnhub's websocket (needs FINNHUB_API_KEY). Finnhub's name for the pair.
+STREAM_SYMBOL = _env("STREAM_SYMBOL", "OANDA:" + SYMBOL.replace("/", "_"))
 AI_MODEL = _env("AI_MODEL", "claude-opus-5-5")
 
 PIP = 0.0001                 # GBP/USD pip size

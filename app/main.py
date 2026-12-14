@@ -265,6 +265,34 @@ async def remove_device(request: Request, body: dict = Body(...)):
     return {"ok": True}
 
 
+@app.get("/api/push-status")
+async def push_status(request: Request):
+    require_login(request)
+    return {**push.status(), "telegram": notify.enabled()}
+
+
+CHART_TF = {"15min": 96, "4h": 120, "1day": 120}   # candles shown: 24 hours of 15m, 20 days of 4H, ~4 months daily
+
+
+@app.get("/api/chart")
+async def chart(request: Request, tf: str = "15min"):
+    """Recent candles (from memory, so no extra Twelve Data calls), the current trade plan and
+    past heads-ups/signals, for the chart in the phone app."""
+    require_login(request)
+    if tf not in CHART_TF:
+        raise HTTPException(400, "tf must be 15min, 4h or 1day")
+    hit = _cache.get(tf)
+    rows = []
+    if hit is not None:
+        df = hit[1].tail(CHART_TF[tf])
+        rows = [[int(t.timestamp()), round(o, 5), round(h, 5), round(lo, 5), round(c, 5)]
+                for t, o, h, lo, c in zip(df["time"], df["open"], df["high"], df["low"], df["close"])]
+    a = STATE["analysis"] or {}
+    plan = {k: a.get(k) for k in ("status", "entry", "stop_loss", "take_profit", "price")}
+    return {"tf": tf, "candles": rows, "live_price": STATE["live_price"], "plan": plan,
+            "markers": await asyncio.to_thread(notify.history)}
+
+
 @app.post("/api/test-alert")
 async def test_alert(request: Request):
     require_login(request)
@@ -277,7 +305,13 @@ async def test_alert(request: Request):
     if not tg and not phones:
         raise HTTPException(400, "Could not send. For Telegram: send any message to your bot first. "
                                  "For the app: log in on the phone and allow notifications.")
-    return {"ok": True, "telegram": tg, "phones": phones,
+    problem = None
+    if not phones:
+        problem = ("Server has no firebase-key.json (or was not rebuilt after you uploaded it)"
+                   if not push.enabled() else
+                   "No phone registered: open the app menu > Why no notifications? > Register again"
+                   if not push.devices() else push.LAST.get("error") or "Firebase did not accept it")
+    return {"ok": True, "telegram": tg, "phones": phones, "push_problem": problem,
             "chat_id": notify.chat_id() if notify.enabled() else None}
 
 

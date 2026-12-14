@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -22,6 +23,7 @@ SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 DEVICES_FILE = Path(C.DATA_DIR) / "devices.json"
 _lock = threading.Lock()
 _creds = {"obj": None}
+LAST: dict = {"time": None, "sent": 0, "error": None}   # result of the last send, for the app's check screen
 
 
 def _key_path() -> Path:
@@ -88,10 +90,11 @@ def send(title: str, body: str, kind: str = "info") -> int:
     try:
         url = f"https://fcm.googleapis.com/v1/projects/{_project_id()}/messages:send"
         headers = {"Authorization": f"Bearer {_token()}"}
-    except Exception:
+    except Exception as e:
         log.warning("Firebase login failed: check firebase-key.json", exc_info=True)
+        LAST.update(time=int(time.time()), sent=0, error=f"Firebase login failed: {e}")
         return 0
-    ok = 0
+    ok, err = 0, None
     for t in tokens:
         msg = {"message": {
             "token": t,
@@ -107,8 +110,16 @@ def send(title: str, body: str, kind: str = "info") -> int:
             elif "UNREGISTERED" in r.text:
                 log.info("Removing a phone that uninstalled the app or has an old token")
                 remove_device(t)
+                err = "A phone had an old token and was removed: open the app again to re-register"
             else:
                 log.warning("Push failed (%s): %s", r.status_code, r.text[:300])
-        except Exception:
+                err = f"Firebase said {r.status_code}: {r.text[:200]}"
+        except Exception as e:
             log.warning("Push failed", exc_info=True)
+            err = f"Push failed: {e}"
+    LAST.update(time=int(time.time()), sent=ok, error=None if ok else err)
     return ok
+
+
+def status() -> dict:
+    return {"key_file": enabled(), "devices": len(devices()), "last": LAST}

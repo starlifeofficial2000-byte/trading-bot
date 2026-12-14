@@ -162,7 +162,8 @@ async function loadChart() {
   if (r.status === 401) { location.href = "/login"; return; }
   if (!r.ok) return;
   chartData = await r.json();
-  document.getElementById("chartlive").textContent = chartData.live_time ? "● live " + new Date(chartData.live_time).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}) : "";
+  const lbl = document.getElementById("chartlive");
+  if (!lbl.textContent && chartData.live_time) lbl.textContent = "● " + new Date(chartData.live_time).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
   drawChart();
 }
 function drawChart() {
@@ -224,7 +225,34 @@ function drawChart() {
   });
 }
 window.addEventListener("resize", drawChart);
-loadChart(); setInterval(loadChart, 20000);
+loadChart(); setInterval(loadChart, 30000);
+
+// Live ticks from the server (Finnhub stream, or the 2.5-minute price when that is not available)
+let drawQueued = false;
+function applyTick(p, t) {
+  document.getElementById("live").textContent = "Live " + Number(p).toFixed(5);
+  if (!chartData || !chartData.candles.length) return;
+  const cs = chartData.candles, step = cs.length > 1 ? cs[1][0] - cs[0][0] : 900, last = cs[cs.length - 1];
+  if (t >= last[0] + step) {                       // a new candle has started
+    const start = last[0] + step * Math.floor((t - last[0]) / step);
+    if (start - last[0] > step * 3) return;        // big gap (weekend): wait for the next reload
+    cs.push([start, p, p, p, p]); chartData.forming = true;
+    if (cs.length > 200) cs.shift();
+  } else if (chartData.forming && t >= last[0]) {  // the forming candle moves
+    last[2] = Math.max(last[2], p); last[3] = Math.min(last[3], p); last[4] = p;
+  }
+  chartData.live_price = p;
+  if (!drawQueued) { drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawChart(); }); }
+}
+if (window.EventSource) {
+  const es = new EventSource("/api/stream");
+  es.onmessage = e => {
+    const d = JSON.parse(e.data);
+    document.getElementById("chartlive").textContent = (d.live ? "● live " : "● every 2.5 min · ")
+      + new Date(d.t * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+    applyTick(d.p, d.t);
+  };
+}
 
 // Install as an app
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

@@ -22,7 +22,7 @@ Right after every 15-minute candle closes (:00, :15, :30, :45 plus 45 seconds) i
 | Key | What for | Cost |
 |---|---|---|
 | `TWELVEDATA_API_KEY` | live prices ([twelvedata.com](https://twelvedata.com)) | free plan is enough |
-| `FINNHUB_API_KEY` | forex headlines ([finnhub.io](https://finnhub.io)) | free, optional |
+| `FINNHUB_API_KEY` | live tick-by-tick chart and forex headlines ([finnhub.io](https://finnhub.io)) | free, recommended |
 | `ANTHROPIC_API_KEY` | AI second opinion ([console.anthropic.com](https://console.anthropic.com)) | pay per use, optional, roughly a few cents per review |
 
 ## Run it on your VPS (Ubuntu)
@@ -79,7 +79,12 @@ With https:
 ## API usage (free Twelve Data plan: 800 calls/day)
 About 680 calls a day: one 15m candle download per close (96, which also gives the live price),
 4H/daily/weekly when they close (~8), and the live price every 2.5 minutes (576).
-The phone app's chart builds the still-open candle from these, so it costs nothing extra. Nothing is downloaded on weekends when forex is closed.
+The phone app's chart builds the still-open candle from these, so it costs nothing extra.
+With `FINNHUB_API_KEY` set, the live price streams tick by tick from Finnhub's free websocket
+(`OANDA:GBP_USD`, change with `STREAM_SYMBOL`) and the 2.5-minute Twelve Data price calls stop while
+it works, so usage drops to about 105 calls a day. If Finnhub sends nothing for 90 seconds, the server
+goes back to the 2.5-minute price by itself. The chart label shows which one is running:
+"● live" (stream) or "● every 2.5 min". Nothing is downloaded on weekends when forex is closed.
 Each *Refresh now* click uses 2 more.
 
 ## Test the rules on past data

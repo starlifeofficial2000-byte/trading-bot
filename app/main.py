@@ -13,10 +13,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Body, FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 
-from . import ai, config as C, data, engine, notify, push
+from . import ai, config as C, data, engine, notify, push, stream
 
 log = logging.getLogger("signals")
 app = FastAPI(title="GBP/USD signals")
@@ -109,15 +109,16 @@ def _refresh_sync(force: bool = False):
         _last_ai.update(t=time.time(), status=res["status"])
 
 
-TICKS: deque = deque(maxlen=800)   # (unix time, price) of recent live prices, for the forming candle
+TICKS: deque = deque(maxlen=30000)   # (unix time, price) of recent live prices, for the forming candle
 
 
-def _set_price(price: float | None):
+def _set_price(price: float | None, t: float | None = None):
     if price is None:
         return
+    t = t or time.time()
     STATE["live_price"] = price
-    STATE["live_time"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    TICKS.append((time.time(), price))
+    STATE["live_time"] = datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
+    TICKS.append((t, price))
 
 
 def _price_sync():
@@ -130,7 +131,9 @@ async def refresh(force: bool = False):
             await asyncio.to_thread(_refresh_sync, force)
             # the 15m download already holds the current price, so no extra price call is needed
             forming = _cache["15min"][1].attrs.get("forming") if "15min" in _cache else None
-            if forming:
+            if stream.live():
+                pass                    # the Finnhub stream already has a fresher price
+            elif forming:
                 _set_price(forming["close"])
             else:
                 await asyncio.to_thread(_price_sync)
@@ -161,7 +164,8 @@ async def _candle_loop():
 async def _price_loop():
     while True:
         await asyncio.sleep(PRICE_EVERY)
-        if market_open(datetime.now(timezone.utc)):
+        # skip the Twelve Data call while the Finnhub stream is delivering ticks (saves API calls)
+        if market_open(datetime.now(timezone.utc)) and not stream.live():
             try:
                 await asyncio.to_thread(_price_sync)
             except Exception:
@@ -172,6 +176,7 @@ async def _price_loop():
 async def _start():
     asyncio.create_task(_candle_loop())
     asyncio.create_task(_price_loop())
+    asyncio.create_task(stream.run(lambda t, p: _set_price(p, t)))
 
 
 # ------------------------------------------------------------------ pages
@@ -281,10 +286,35 @@ async def remove_device(request: Request, body: dict = Body(...)):
     return {"ok": True}
 
 
+@app.get("/api/stream")
+async def price_stream(request: Request):
+    """Server-sent events: every new live price (at most twice a second), for the moving chart.
+    Each event is JSON: {"p": price, "t": unix seconds, "live": true while Finnhub ticks arrive}."""
+    require_login(request)
+
+    async def events():
+        last, idle = None, 0.0
+        yield "retry: 5000\n\n"
+        while not await request.is_disconnected():
+            cur = (STATE["live_price"], STATE["live_time"])
+            if cur[0] is not None and cur != last:
+                last, idle = cur, 0.0
+                t = TICKS[-1][0] if TICKS else time.time()
+                yield f'data: {{"p": {cur[0]}, "t": {t:.3f}, "live": {"true" if stream.live() else "false"}}}\n\n'
+            elif idle >= 15:
+                idle = 0.0
+                yield ": keep-alive\n\n"    # stops phones and proxies from closing a quiet connection
+            await asyncio.sleep(0.5)
+            idle += 0.5
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 @app.get("/api/push-status")
 async def push_status(request: Request):
     require_login(request)
-    return {**push.status(), "telegram": notify.enabled()}
+    return {**push.status(), "telegram": notify.enabled(), "stream": stream.STATUS | {"live": stream.live()}}
 
 
 CHART_TF = {"15min": 96, "4h": 120, "1day": 120}   # candles shown: 24 hours of 15m, 20 days of 4H, ~4 months daily
@@ -310,7 +340,8 @@ async def chart(request: Request, tf: str = "15min"):
             forming = True
     a = STATE["analysis"] or {}
     plan = {k: a.get(k) for k in ("status", "entry", "stop_loss", "take_profit", "price")}
-    return {"tf": tf, "candles": rows, "forming": forming, "live_price": STATE["live_price"],
+    return {"tf": tf, "candles": rows, "forming": forming, "streaming": stream.live(),
+            "live_price": STATE["live_price"],
             "live_time": STATE["live_time"], "plan": plan, "markers": await asyncio.to_thread(notify.history)}
 
 

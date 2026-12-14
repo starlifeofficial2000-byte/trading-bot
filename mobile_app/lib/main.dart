@@ -162,6 +162,53 @@ class Api {
         .timeout(const Duration(seconds: 20)),
   );
 
+  /// Live prices pushed by the server: (price, unix seconds, true when tick-by-tick).
+  final ticks = StreamController<(double, double, bool)>.broadcast();
+  bool _streaming = false;
+  http.Client? _streamClient;
+
+  /// Keep a connection open to /api/stream and pass every price on to [ticks].
+  void startStream() {
+    if (_streaming) return;
+    _streaming = true;
+    () async {
+      while (_streaming && token != null) {
+        final client = http.Client();
+        _streamClient = client;
+        try {
+          final req = http.Request('GET', _u('/api/stream'))
+            ..headers.addAll(_headers);
+          final resp = await client.send(req);
+          if (resp.statusCode == 200) {
+            await for (final line
+                in resp.stream
+                    .transform(utf8.decoder)
+                    .transform(const LineSplitter())) {
+              if (!line.startsWith('data: ')) continue;
+              final js = jsonDecode(line.substring(6));
+              ticks.add((
+                (js['p'] as num).toDouble(),
+                (js['t'] as num).toDouble(),
+                js['live'] == true,
+              ));
+            }
+          }
+        } catch (_) {
+          // connection dropped (phone asleep, network change): try again below
+        } finally {
+          client.close();
+        }
+        if (_streaming) await Future.delayed(const Duration(seconds: 5));
+      }
+      _streaming = false;
+    }();
+  }
+
+  void stopStream() {
+    _streaming = false;
+    _streamClient?.close();
+  }
+
   /// Result of the last try to register this phone for notifications ('' = OK).
   String registerResult = 'not tried yet';
 
@@ -310,6 +357,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String notice = '';
   Timer? timer;
   StreamSubscription? sub;
+  StreamSubscription? tickSub;
 
   @override
   void initState() {
@@ -318,6 +366,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _load();
     timer = Timer.periodic(const Duration(seconds: 30), (_) => _load());
     sub = Api.instance.onNewAlert.stream.listen((_) => _load());
+    tickSub = Api.instance.ticks.stream.listen((t) {
+      if (s != null && mounted) setState(() => s!['live_price'] = t.$1);
+    });
+    Api.instance.startStream();
     Api.instance
         .registerForNotifications()
         .then((msg) {
@@ -336,12 +388,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
     sub?.cancel();
+    tickSub?.cancel();
+    Api.instance.stopStream();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _load();
+    if (state == AppLifecycleState.resumed) {
+      _load();
+      Api.instance.startStream();
+    } else if (state == AppLifecycleState.paused) {
+      Api.instance
+          .stopStream(); // no live data while the app is in the background
+    }
   }
 
   Future<void> _run(Future<Map<String, dynamic>> Function() call) async {

@@ -31,14 +31,52 @@ class _ChartCardState extends State<ChartCard> {
   void initState() {
     super.initState();
     _load();
-    timer = Timer.periodic(const Duration(seconds: 20), (_) => _load());
+    timer = Timer.periodic(const Duration(seconds: 30), (_) => _load());
     sub = Api.instance.onNewAlert.stream.listen((_) => _load());
+    tickSub = Api.instance.ticks.stream.listen(_onTick);
+  }
+
+  StreamSubscription? tickSub;
+  String liveLabel = '';
+
+  /// Move the last candle (or start a new one) with each live price.
+  void _onTick((double, double, bool) tick) {
+    final (p, t, streaming) = tick;
+    final d = data;
+    if (d == null || !mounted) return;
+    final rows = (d['candles'] as List?) ?? [];
+    if (rows.isEmpty) return;
+    final step = rows.length > 1
+        ? (rows[1][0] as num) - (rows[0][0] as num)
+        : 900;
+    final last = rows.last as List;
+    final lastT = (last[0] as num).toDouble();
+    if (t >= lastT + step) {
+      final start = lastT + step * ((t - lastT) ~/ step);
+      // big gap (weekend): wait for the next reload
+      if (start - lastT > step * 3) return;
+      rows.add([start.toInt(), p, p, p, p]);
+      d['forming'] = true;
+      if (rows.length > 200) rows.removeAt(0);
+    } else if (d['forming'] == true && t >= lastT) {
+      last[2] = math.max((last[2] as num).toDouble(), p);
+      last[3] = math.min((last[3] as num).toDouble(), p);
+      last[4] = p;
+    }
+    d['live_price'] = p;
+    final tm = DateTime.fromMillisecondsSinceEpoch((t * 1000).round());
+    String two(int n) => n.toString().padLeft(2, '0');
+    setState(
+      () => liveLabel =
+          '${streaming ? '● live' : '● every 2.5 min'} ${two(tm.hour)}:${two(tm.minute)}:${two(tm.second)}',
+    );
   }
 
   @override
   void dispose() {
     timer?.cancel();
     sub?.cancel();
+    tickSub?.cancel();
     super.dispose();
   }
 
@@ -77,11 +115,13 @@ class _ChartCardState extends State<ChartCard> {
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                if (data?['live_time'] != null)
+                if (liveLabel.isNotEmpty || data?['live_time'] != null)
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
                     child: Text(
-                      '● live ${hms(data!['live_time'])}',
+                      liveLabel.isNotEmpty
+                          ? liveLabel
+                          : '● ${hms(data!['live_time'])}',
                       style: const TextStyle(
                         color: Color(0xFF60A5FA),
                         fontSize: 12,

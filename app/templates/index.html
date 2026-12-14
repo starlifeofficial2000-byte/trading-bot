@@ -27,6 +27,9 @@
   .muted { color:var(--muted); } a { color:#7fb4ff; }
   button { background:#2a3846; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 14px; cursor:pointer; }
   .warn { background:#2b2412; border:1px solid #5a4a17; color:#f0d77a; padding:10px 14px; border-radius:8px; }
+  .tfs button { padding:4px 10px; } .tfs button.on { background:#3b4f66; border-color:#5b7390; }
+  #chart { width:100%; height:360px; display:block; }
+  .legend { font-size:12px; display:flex; gap:14px; flex-wrap:wrap; margin-top:6px; }
   .err { background:#2b1414; border:1px solid #5a1d1d; color:#f2a0a0; padding:10px 14px; border-radius:8px; }
 </style>
 </head>
@@ -44,6 +47,17 @@
 </header>
 <main>
   <div class="card wide" id="errbox" hidden><div class="err" id="err"></div></div>
+  <div class="card wide">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <h2 style="margin:0">Chart <span id="chartlive" style="color:#60a5fa;text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
+      <div class="tfs"><button data-tf="15min" class="on">15m</button><button data-tf="4h">4H</button><button data-tf="1day">1D</button></div>
+    </div>
+    <canvas id="chart"></canvas>
+    <div class="legend"><span style="color:var(--buy)">▲ buy signal</span><span style="color:var(--sell)">▼ sell signal</span>
+      <span style="color:var(--wait)">△ heads-up</span><span style="color:#60a5fa">- - live price</span>
+      <span>entry / <span style="color:var(--sell)">SL</span> / <span style="color:var(--buy)">TP</span> lines when there is a trade</span>
+      <span class="muted">last candle = still forming</span></div>
+  </div>
   <div class="card">
     <h2>Signal</h2>
     <div class="status" id="status">…</div>
@@ -135,7 +149,82 @@ async function testAlert(b) {
 }
 async function refreshNow(b) { b.disabled = true; b.textContent = "Refreshing…"; await get("/api/refresh", {method:"POST"}); b.disabled = false; b.textContent = "Refresh now"; }
 load(); setInterval(load, 30000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); loadChart(); } });
+
+// ---- chart: same as the phone app (candles, live forming candle, trade lines, signal arrows)
+let chartTf = "15min", chartData = null;
+document.querySelectorAll(".tfs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tfs button").forEach(x => x.classList.toggle("on", x === b));
+  chartTf = b.dataset.tf; chartData = null; drawChart(); loadChart();
+});
+async function loadChart() {
+  const r = await fetch("/api/chart?tf=" + chartTf);
+  if (r.status === 401) { location.href = "/login"; return; }
+  if (!r.ok) return;
+  chartData = await r.json();
+  document.getElementById("chartlive").textContent = chartData.live_time ? "● live " + new Date(chartData.live_time).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}) : "";
+  drawChart();
+}
+function drawChart() {
+  const cv = document.getElementById("chart"), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  g.font = "11px system-ui, sans-serif"; g.fillStyle = "#8a96a3";
+  const cs = chartData ? chartData.candles : [];
+  if (!cs.length) { g.fillText(chartData ? "No candles yet: the server loads them at the next check." : "Loading…", 10, 20); return; }
+  const css = getComputedStyle(document.documentElement), BUY = css.getPropertyValue("--buy").trim(),
+        SELL = css.getPropertyValue("--sell").trim(), WAIT = css.getPropertyValue("--wait").trim(), LIVE = "#60a5fa";
+  const axisW = 70, timeH = 18, w = W - axisW, h = H - timeH;
+  const plan = chartData.plan || {}, lines = [];
+  if (chartData.live_price) lines.push([chartData.live_price, LIVE, ""]);
+  if (plan.status && plan.status !== "WAIT" && plan.entry) {
+    lines.push([plan.entry, "#ffffff", "entry "]);
+    if (plan.stop_loss) lines.push([plan.stop_loss, SELL, "SL "]);
+    if (plan.take_profit) lines.push([plan.take_profit, BUY, "TP "]);
+  }
+  let lo = Math.min(...cs.map(c => c[3]), ...lines.map(l => l[0])), hi = Math.max(...cs.map(c => c[2]), ...lines.map(l => l[0]));
+  const pad = (hi - lo) * 0.08 + 0.00005; lo -= pad; hi += pad;
+  const y = p => h - (p - lo) / (hi - lo) * h, slot = w / cs.length, x = i => slot * i + slot / 2;
+  const step = cs.length > 1 ? cs[1][0] - cs[0][0] : 900;
+  // grid and price axis
+  g.strokeStyle = "rgba(255,255,255,.07)"; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) { const p = lo + (hi - lo) * k / 4; g.beginPath(); g.moveTo(0, y(p)); g.lineTo(w, y(p)); g.stroke(); g.fillText(p.toFixed(5), w + 5, Math.min(h - 2, Math.max(10, y(p) + 4))); }
+  // time axis (your local time)
+  for (let i = 0; i < cs.length; i += Math.max(1, Math.floor(cs.length / 6))) {
+    const t = new Date(cs[i][0] * 1000);
+    g.fillText(step >= 14400 ? `${t.getDate()}/${t.getMonth() + 1}` : t.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}), x(i) - 14, H - 4);
+  }
+  // candles (the last one is still forming when chartData.forming)
+  const bw = Math.max(1, slot * 0.65);
+  cs.forEach(([t, o, hh, ll, c], i) => {
+    g.globalAlpha = chartData.forming && i === cs.length - 1 ? 0.6 : 1;
+    g.strokeStyle = g.fillStyle = c >= o ? BUY : SELL;
+    g.beginPath(); g.moveTo(x(i), y(hh)); g.lineTo(x(i), y(ll)); g.stroke();
+    const top = y(Math.max(o, c)), bot = y(Math.min(o, c));
+    g.fillRect(x(i) - bw / 2, top, bw, Math.max(1, bot - top));
+  });
+  g.globalAlpha = 1;
+  // live price and trade plan lines with labels on the price axis
+  lines.forEach(([p, col, label]) => {
+    g.strokeStyle = col; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, y(p)); g.lineTo(w, y(p)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = col; g.fillRect(w, y(p) - 8, axisW, 16);
+    g.fillStyle = "#000"; g.fillText(label + (label ? p.toFixed(4) : p.toFixed(5)), w + 4, y(p) + 4);
+  });
+  // arrows for past signals (solid) and heads-ups (outline)
+  (chartData.markers || []).forEach(m => {
+    if (m.time < cs[0][0]) return;
+    let i = cs.length - 1; while (i > 0 && cs[i][0] > m.time) i--;
+    if (i < cs.length - 1 && m.time >= cs[i][0] + step) return;
+    const buy = String(m.side || m.status || "").startsWith("BUY"), sig = m.kind === "signal";
+    const col = sig ? (buy ? BUY : SELL) : WAIT, d = buy ? 1 : -1, s = 7;
+    const tip = buy ? y(cs[i][3]) + 4 : y(cs[i][2]) - 4;
+    g.beginPath(); g.moveTo(x(i), tip); g.lineTo(x(i) - s, tip + d * s * 1.6); g.lineTo(x(i) + s, tip + d * s * 1.6); g.closePath();
+    g.lineWidth = 2; if (sig) { g.fillStyle = col; g.fill(); } else { g.strokeStyle = col; g.stroke(); } g.lineWidth = 1;
+  });
+}
+window.addEventListener("resize", drawChart);
+loadChart(); setInterval(loadChart, 20000);
 
 // Install as an app
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

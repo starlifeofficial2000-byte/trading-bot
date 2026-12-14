@@ -77,8 +77,9 @@ With https:
 - **Laptop (Chrome or Edge):** click the *Install app* button on the page, or the install icon in the address bar.
 
 ## API usage (free Twelve Data plan: 800 calls/day)
-About 580 calls a day: one 15m candle download per close (96), 4H/daily/weekly when they close (~8),
-and the live price every 3 minutes (480). Nothing is downloaded on weekends when forex is closed.
+About 680 calls a day: one 15m candle download per close (96, which also gives the live price),
+4H/daily/weekly when they close (~8), and the live price every 2.5 minutes (576).
+The phone app's chart builds the still-open candle from these, so it costs nothing extra. Nothing is downloaded on weekends when forex is closed.
 Each *Refresh now* click uses 2 more.
 
 ## Test the rules on past data

@@ -28,7 +28,12 @@ def candles(interval: str, size: int = 300, symbol: str = C.SYMBOL) -> pd.DataFr
     for c in ("open", "high", "low", "close"):
         df[c] = df[c].astype(float)
     df = df.sort_values("time").reset_index(drop=True)[["time", "open", "high", "low", "close"]]
-    return df.iloc[:-1]  # last row is the candle that has not closed yet
+    closed = df.iloc[:-1].copy()  # last row is the candle that has not closed yet
+    last = df.iloc[-1]
+    # Keep the forming candle aside: its close is the current price (saves a separate price call)
+    closed.attrs["forming"] = dict(time=last["time"], open=float(last["open"]), high=float(last["high"]),
+                                   low=float(last["low"]), close=float(last["close"]))
+    return closed
 
 
 def calendar() -> list[dict]:

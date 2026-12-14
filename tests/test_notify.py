@@ -34,3 +34,19 @@ def test_each_alert_sent_once(monkeypatch):
     assert notify.maybe_alert(base())
     assert notify.maybe_alert(base()) is None          # same heads-up within 4 hours: skipped
     assert len(sent) == 1
+
+
+def test_whatsapp_formatting():
+    from app import whatsapp
+    assert whatsapp.to_whatsapp("🚨 <b>GBP/USD BUY</b>\nA &amp; B") == "🚨 *GBP/USD BUY*\nA & B"
+
+
+def test_signal_also_goes_to_whatsapp(monkeypatch):
+    from app import whatsapp
+    wa = []
+    monkeypatch.setattr(notify, "enabled", lambda: False)
+    monkeypatch.setattr(whatsapp, "enabled", lambda: True)
+    monkeypatch.setattr(whatsapp, "send", lambda m: wa.append(m) or True)
+    notify._sent.clear()
+    assert notify.maybe_alert(base(side="SELL"))
+    assert len(wa) == 1 and "possible SELL" in wa[0]

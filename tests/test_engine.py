@@ -36,11 +36,23 @@ def test_structure_uptrend():
     assert engine.market_structure(df) == "up"
 
 
-def test_lot_size_respects_1_percent():
-    ok = engine.lot_size(100, 1, 8)      # $1 / (8 pips * $10) = 0.0125 -> 0.01 lot
-    assert ok["ok"] and ok["lots"] == 0.01 and ok["risk_usd"] <= 1
-    too_wide = engine.lot_size(100, 1, 25)
-    assert not too_wide["ok"] and "2.5%" in too_wide["note"]
+def test_lot_size_caps_risk_at_40_dollars():
+    ok = engine.lot_size(40, 15)          # $40 / (15 pips * $10) = 0.2667 -> 0.26 lot
+    assert ok["ok"] and ok["lots"] == 0.26 and ok["risk_usd"] == 39.0
+    exact = engine.lot_size(40, 20)       # exactly $40: 0.20 lot, not rounded down to 0.19
+    assert exact["lots"] == 0.2 and exact["risk_usd"] == 40.0
+    too_wide = engine.lot_size(40, 450)   # even 0.01 lot would lose $45
+    assert not too_wide["ok"] and "$45.00" in too_wide["note"]
+
+
+def test_risk_budget_per_trade_and_daily():
+    fresh = engine.risk_budget(40, 100, 0)
+    assert fresh["max_this_trade"] == 40 and fresh["left_today"] == 100
+    late = engine.risk_budget(40, 100, 78)      # two trades already risked $78: only $22 left
+    assert late["max_this_trade"] == 22 and late["left_today"] == 22
+    done = engine.risk_budget(40, 100, 100)
+    assert done["max_this_trade"] == 0 and done["left_today"] == 0
+    assert engine.lot_size(done["max_this_trade"], 10)["ok"] is False
 
 
 def test_full_analysis_runs_on_random_data():
@@ -52,3 +64,29 @@ def test_full_analysis_runs_on_random_data():
     a = engine.analyse(df, df, df, df.tail(200))
     assert a.status in ("BUY", "SELL", "BUY STOP", "SELL STOP", "WAIT")
     assert len(a.checklist) >= 4
+
+
+def _signal_data():
+    rng = np.random.default_rng(253)      # this random walk ends in a SELL signal
+    c = 1.27 * np.exp(np.cumsum(rng.normal(0, 0.002, 400)))
+    o = np.r_[c[0], c[:-1]]
+    return pd.DataFrame(dict(time=pd.date_range("2025-01-01", periods=400, freq="4h"), open=o,
+                             high=np.maximum(o, c) + 0.0008, low=np.minimum(o, c) - 0.0008, close=c))
+
+
+def test_signal_risks_at_most_40_dollars():
+    df = _signal_data()
+    a = engine.analyse(df, df, df, df.tail(200))
+    assert a.status == "SELL" and a.entry < a.stop_loss and a.take_profit < a.entry
+    assert a.position["ok"] and a.position["risk_usd"] <= 40
+    # the lot size really loses that much at the stop: lots x stop pips x $10 per pip
+    assert abs(a.position["lots"] * a.stop_pips * 10 - a.position["risk_usd"]) < 0.01
+
+
+def test_daily_limit_blocks_new_signals():
+    df = _signal_data()
+    small = engine.analyse(df, df, df, df.tail(200), risk_used_today=80)    # $20 left today
+    assert small.status == "SELL" and small.position["risk_usd"] <= 20
+    full = engine.analyse(df, df, df, df.tail(200), risk_used_today=100)
+    assert full.status == "WAIT" and "Daily risk limit" in full.headline
+    assert full.trade_status == "SELL" and full.entry is not None   # plan still shown, just not traded

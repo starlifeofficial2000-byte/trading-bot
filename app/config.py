@@ -19,7 +19,11 @@ def _f(name, default):
 
 SYMBOL = _env("SYMBOL", "GBP/USD")
 ACCOUNT_BALANCE = _f("ACCOUNT_BALANCE", 100)
-RISK_PERCENT = _f("RISK_PERCENT", 1)
+# Money limits in US dollars: each suggested trade risks at most RISK_PER_TRADE_USD if its stop loss
+# is hit, and all signals of one day together risk at most DAILY_RISK_USD (the day resets at 00:00 UTC,
+# which is midnight in Ghana).
+RISK_PER_TRADE_USD = _f("RISK_PER_TRADE_USD", 40)
+DAILY_RISK_USD = _f("DAILY_RISK_USD", 100)
 TWELVEDATA_API_KEY = _env("TWELVEDATA_API_KEY", "")
 FINNHUB_API_KEY = _env("FINNHUB_API_KEY", "")
 ANTHROPIC_API_KEY = _env("ANTHROPIC_API_KEY", "")

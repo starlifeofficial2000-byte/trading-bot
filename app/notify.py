@@ -107,7 +107,7 @@ def build_alert(a: dict) -> tuple[str, str, bool] | None:
 
     if a["status"] != "WAIT":
         p = a.get("position") or {}
-        size = p.get("size_text") or (f"{p['lots']} lots" if p.get("ok") else "too risky for your 1% rule")
+        size = p.get("size_text") or (f"{p['lots']} lots" if p.get("ok") else "over your risk limit")
         order = "Pending order" if "STOP" in a["status"] else "Entry"
         msg = (f"🚨 <b>{sym} {html.escape(a['status'])}</b>\n"
                f"{html.escape(a.get('signal') or '')} on {html.escape(a.get('signal_tf') or '')}\n\n"
@@ -118,8 +118,7 @@ def build_alert(a: dict) -> tuple[str, str, bool] | None:
                f"Size: {html.escape(str(size))}, risking ${p.get('risk_usd', '-')}\n\n"
                f"Why: {html.escape('; '.join(a.get('zone', [])))}\n"
                f"Check the chart in MT5 before you trade.")
-        key = f"signal:{a['status']}:{a.get('entry')}"
-        return key, msg, True
+        return signal_key(a["status"], a.get("entry")), msg, True
 
     if trend_ok and level_ok and not a.get("signal"):
         bias = a.get("bias", "")
@@ -136,6 +135,22 @@ def build_alert(a: dict) -> tuple[str, str, bool] | None:
         key = f"headsup:{side}"
         return key, msg, False
     return None
+
+
+def signal_key(status: str, entry) -> str:
+    return f"signal:{status}:{entry}"
+
+
+def risk_spent_today(now: float | None = None) -> dict[str, float]:
+    """Dollars risked by each signal sent today (00:00 UTC onwards), by signal key.
+    The bot cannot see your broker, so every signal counts as a trade you took."""
+    day = time.gmtime(now or time.time())[:3]
+    spent = {}
+    for item in history():
+        if item.get("kind") == "signal" and time.gmtime(item.get("time", 0))[:3] == day:
+            key = item.get("key") or signal_key(item.get("status"), item.get("entry"))
+            spent.setdefault(key, float(item.get("risk_usd") or 0))   # first send counts
+    return spent
 
 
 def history() -> list[dict]:
@@ -155,7 +170,10 @@ def record(a: dict, key: str, is_signal: bool):
     item = {"time": int(time.time()), "kind": "signal" if is_signal else "headsup",
             "status": a.get("status"), "side": a.get("side") or (a.get("status") or "").split(" ")[0],
             "price": a.get("price"), "entry": a.get("entry"), "stop_loss": a.get("stop_loss"),
-            "take_profit": a.get("take_profit"), "signal": a.get("signal")}
+            "take_profit": a.get("take_profit"), "signal": a.get("signal"), "key": key}
+    if is_signal:
+        p = a.get("position") or {}
+        item.update(lots=p.get("lots"), risk_usd=p.get("risk_usd") if p.get("ok") else 0)
     try:
         HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
         HISTORY_FILE.write_text(json.dumps((history() + [item])[-HISTORY_MAX:]))

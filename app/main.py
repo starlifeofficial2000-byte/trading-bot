@@ -102,10 +102,23 @@ def _refresh_sync(force: bool = False):
     h4, d1, w1 = _candles("4h"), _candles("1day"), _candles("1week")
     events = data.calendar()
     heads = data.headlines()
-    res = engine.analyse(w1, d1, h4, m15, news_block=data.news_block(events)).to_dict()
+    news = data.news_block(events)
+    spent = notify.risk_spent_today()
+
+    def run(skip_key=None):
+        used = sum(v for k, v in spent.items() if k != skip_key)
+        return engine.analyse(w1, d1, h4, m15, news_block=news, risk_used_today=used)
+
+    a = run()
+    key = notify.signal_key(a.trade_status, a.entry) if a.trade_status else None
+    if key in spent:  # this signal was already sent and counted: don't count it against itself
+        a = run(skip_key=key)
+    res = a.to_dict()
     STATE.update(analysis=res, calendar=events, headlines=heads, error=None,
                  updated=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     sent = notify.maybe_alert(res)
+    # show what is left today including the signal just shown (it is sent and counted once)
+    res["risk"] = engine.risk_budget(C.RISK_PER_TRADE_USD, C.DAILY_RISK_USD, sum(notify.risk_spent_today().values()))
     if sent:
         STATE["last_alert"] = {"key": sent, "time": STATE["updated"]}
     # Ask the AI when the signal changes, every 4 hours, or when asked (keeps API costs low).
@@ -227,7 +240,8 @@ async def home(request: Request):
     if not _logged_in(request):
         return RedirectResponse("/login", status_code=303)
     return templates.TemplateResponse(request, "index.html", {"symbol": C.SYMBOL, "balance": C.ACCOUNT_BALANCE,
-                                                              "risk": C.RISK_PERCENT})
+                                                              "risk_trade": C.RISK_PER_TRADE_USD,
+                                                              "risk_day": C.DAILY_RISK_USD})
 
 
 @app.get("/api/state")

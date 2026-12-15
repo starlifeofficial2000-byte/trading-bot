@@ -10,3 +10,4 @@ pydantic==2.14.4
 Jinja2==3.1.6
 google-auth[requests]==2.63.5
 pytest==9.2.0
+tzdata==2025.3

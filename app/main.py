@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Stre
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
 
-from . import ai, config as C, data, engine, notify, push, stream
+from . import ai, config as C, data, engine, notify, push, sessions, stream
 
 log = logging.getLogger("signals")
 app = FastAPI(title="GBP/USD signals")
@@ -107,7 +107,9 @@ def _refresh_sync(force: bool = False):
 
     def run(skip_key=None):
         used = sum(v for k, v in spent.items() if k != skip_key)
-        return engine.analyse(w1, d1, h4, m15, news_block=news, risk_used_today=used)
+        now = datetime.now(timezone.utc)
+        return engine.analyse(w1, d1, h4, m15, news_block=news, risk_used_today=used,
+                              session_block=sessions.block(now), session=sessions.status(now))
 
     a = run()
     key = notify.signal_key(a.trade_status, a.entry) if a.trade_status else None

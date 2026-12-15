@@ -57,3 +57,7 @@ def test_signal_alert_warns_when_daily_limit_used():
              risk_warning="Today's signals already risked $120, your $100 daily limit.")
     key, msg, is_signal = notify.build_alert(a)
     assert is_signal and "0.2 lots" in msg and "⚠️ Today&#x27;s signals already risked $120" in msg  # escaped for Telegram HTML
+
+
+def test_no_heads_up_outside_sessions():
+    assert notify.build_alert(base(session_block="Outside London / New York hours")) is None

@@ -215,6 +215,8 @@ class Analysis:
     ma8: float | None = None
     fib: list | None = None
     news_block: str | None = None
+    session_block: str | None = None  # set outside the London / New York sessions
+    session: str = ""                 # which session is open now, for the website and app
 
     def to_dict(self):
         return asdict(self)
@@ -225,10 +227,11 @@ def _near(price: float, level: float, tol: float) -> bool:
 
 
 def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFrame,
-            news_block: str | None = None, risk_per_trade: float = C.RISK_PER_TRADE_USD,
+            news_block: str | None = None, session_block: str | None = None, session: str = "",
+            risk_per_trade: float = C.RISK_PER_TRADE_USD,
             daily_risk: float = C.DAILY_RISK_USD, risk_used_today: float = 0.0) -> Analysis:
     """risk_used_today = dollars already risked by today's earlier signals (see notify.risk_spent_today)."""
-    a = Analysis(news_block=news_block)
+    a = Analysis(news_block=news_block, session_block=session_block, session=session)
     a.risk = risk_budget(risk_per_trade, daily_risk, risk_used_today)
     a.price = float(m15["close"].iloc[-1]) if len(m15) else float(h4["close"].iloc[-1])
     atr4 = float(atr(h4).iloc[-1])
@@ -300,6 +303,9 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     # News filter
     a.checklist.append(dict(rule="No high-impact GBP/USD news close by", ok=not news_block,
                             detail=news_block or "Clear"))
+    # Session filter: London and New York only (TRADING_SESSIONS in .env)
+    a.checklist.append(dict(rule="London or New York session open", ok=not session_block,
+                            detail=session_block or session or "Open"))
 
     if not (direction is not None and a.zone and sig and want in (1, -1)):
         a.status = "WAIT"
@@ -348,6 +354,8 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
         a.status, a.headline = "WAIT", "Signal found but reward is under 2:1. Skip it."
     elif news_block:
         a.status, a.headline = "WAIT", f"Signal found but news is close: {news_block}"
+    elif session_block:
+        a.status, a.headline = "WAIT", f"Signal found but it is {session_block[0].lower() + session_block[1:]}. Skip it."
     elif not a.position["ok"]:
         a.status, a.headline = "WAIT", "Signal found but the stop is too wide for your $" + f"{r['per_trade']:g} limit. Skip it."
     else:

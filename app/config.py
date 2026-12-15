@@ -37,6 +37,9 @@ FIREBASE_KEY_FILE = _env("FIREBASE_KEY_FILE", "firebase-key.json")
 DATA_DIR = _env("DATA_DIR", "data")
 # Live tick-by-tick price from Finnhub's websocket (needs FINNHUB_API_KEY). Finnhub's name for the pair.
 STREAM_SYMBOL = _env("STREAM_SYMBOL", "OANDA:" + SYMBOL.replace("/", "_"))
+# Only suggest trades while these sessions are open: london, newyork (comma separated).
+# Empty or "all" = any time the market is open.
+TRADING_SESSIONS = _env("TRADING_SESSIONS", "london,newyork")
 AI_MODEL = _env("AI_MODEL", "claude-opus-5-5")
 
 PIP = 0.0001                 # GBP/USD pip size

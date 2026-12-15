@@ -91,3 +91,12 @@ def test_signals_still_shown_after_daily_limit_with_warning():
     assert after.position["risk_usd"] <= 40                          # ...still at most $40
     assert "daily limit" in after.risk_warning
     assert all(c["ok"] for c in after.checklist)                     # ...and only when every book rule passed
+
+
+def test_signal_blocked_outside_london_new_york():
+    df = _signal_data()
+    a = engine.analyse(df, df, df, df.tail(200), session_block="Outside London / New York hours")
+    assert a.status == "WAIT" and a.trade_status == "SELL"
+    assert "outside London / New York hours" in a.headline
+    ok = engine.analyse(df, df, df, df.tail(200), session="London session open")
+    assert ok.status == "SELL" and any(c["rule"].startswith("London or New York") and c["ok"] for c in ok.checklist)

@@ -121,6 +121,8 @@ def build_alert(a: dict) -> tuple[str, str, bool] | None:
                f"Check the chart in MT5 before you trade.")
         return signal_key(a["status"], a.get("entry")), msg, True
 
+    if a.get("session_block"):   # outside London / New York: no heads-ups either
+        return None
     if trend_ok and level_ok and not a.get("signal"):
         bias = a.get("bias", "")
         side = a.get("side")

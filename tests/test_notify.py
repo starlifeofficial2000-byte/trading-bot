@@ -56,4 +56,4 @@ def test_signal_alert_warns_when_daily_limit_used():
              take_profit=1.266, reward_risk=2.0, position={"ok": True, "lots": 0.2, "risk_usd": 40.0},
              risk_warning="Today's signals already risked $120, your $100 daily limit.")
     key, msg, is_signal = notify.build_alert(a)
-    assert is_signal and "0.2 lots" in msg and "⚠️ Today's signals already risked $120" in msg
+    assert is_signal and "0.2 lots" in msg and "⚠️ Today&#x27;s signals already risked $120" in msg  # escaped for Telegram HTML

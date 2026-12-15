@@ -697,6 +697,10 @@ class _SignalCard extends StatelessWidget {
               if (a['signal'] != null)
                 row('Signal', '${a['signal']} (${a['signal_tf']})'),
             ],
+            if (a['risk_warning'] != null) ...[
+              const SizedBox(height: 8),
+              Text('⚠️ ${a['risk_warning']}', style: const TextStyle(color: amber)),
+            ],
             if (a['news_block'] != null) ...[
               const SizedBox(height: 8),
               Text(

@@ -45,14 +45,13 @@ def test_lot_size_caps_risk_at_40_dollars():
     assert not too_wide["ok"] and "$45.00" in too_wide["note"]
 
 
-def test_risk_budget_per_trade_and_daily():
+def test_risk_budget_tracks_the_day():
     fresh = engine.risk_budget(40, 100, 0)
-    assert fresh["max_this_trade"] == 40 and fresh["left_today"] == 100
-    late = engine.risk_budget(40, 100, 78)      # two trades already risked $78: only $22 left
-    assert late["max_this_trade"] == 22 and late["left_today"] == 22
+    assert fresh["left_today"] == 100 and not fresh["over_daily"]
+    late = engine.risk_budget(40, 100, 78)
+    assert late["left_today"] == 22 and not late["over_daily"]
     done = engine.risk_budget(40, 100, 100)
-    assert done["max_this_trade"] == 0 and done["left_today"] == 0
-    assert engine.lot_size(done["max_this_trade"], 10)["ok"] is False
+    assert done["left_today"] == 0 and done["over_daily"]
 
 
 def test_full_analysis_runs_on_random_data():
@@ -83,10 +82,12 @@ def test_signal_risks_at_most_40_dollars():
     assert abs(a.position["lots"] * a.stop_pips * 10 - a.position["risk_usd"]) < 0.01
 
 
-def test_daily_limit_blocks_new_signals():
+def test_signals_still_shown_after_daily_limit_with_warning():
     df = _signal_data()
-    small = engine.analyse(df, df, df, df.tail(200), risk_used_today=80)    # $20 left today
-    assert small.status == "SELL" and small.position["risk_usd"] <= 20
-    full = engine.analyse(df, df, df, df.tail(200), risk_used_today=100)
-    assert full.status == "WAIT" and "Daily risk limit" in full.headline
-    assert full.trade_status == "SELL" and full.entry is not None   # plan still shown, just not traded
+    before = engine.analyse(df, df, df, df.tail(200), risk_used_today=80)
+    assert before.status == "SELL" and before.risk_warning is None
+    after = engine.analyse(df, df, df, df.tail(200), risk_used_today=120)
+    assert after.status == "SELL"                                    # still shown...
+    assert after.position["risk_usd"] <= 40                          # ...still at most $40
+    assert "daily limit" in after.risk_warning
+    assert all(c["ok"] for c in after.checklist)                     # ...and only when every book rule passed

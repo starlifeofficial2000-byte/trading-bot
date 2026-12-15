@@ -14,7 +14,7 @@ Right after every 15-minute candle closes (:00, :15, :30, :45 plus 45 seconds) i
 3. **Level:** finds support/resistance from swing points, the 21 and 8 moving averages, and the 50–61.8% Fibonacci zone. Price must be at one of them.
 4. **Signal:** looks for a pin bar, engulfing bar, inside bar or inside bar false breakout on the last closed 4H candle, then the 15m candle, in the trend direction.
 5. **Plan:** stop beyond the signal candle, target at the next level, only if reward ≥ 2 × risk.
-6. **Risk:** lot size so a trade loses at most $40 at its stop loss, and all of one day's signals risk at most $100 together (change with `RISK_PER_TRADE_USD` and `DAILY_RISK_USD` in `.env`). The day resets at 00:00 UTC. The bot can't see your broker, so it counts every signal it sends as a trade you took. When the day's $100 is used up it shows WAIT until tomorrow.
+6. **Risk:** lot size so a trade loses at most $40 at its stop loss, and all of one day's signals risk at most $100 together (change with `RISK_PER_TRADE_USD` and `DAILY_RISK_USD` in `.env`). The day resets at 00:00 UTC. The bot can't see your broker, so it counts every signal it sends as a trade you took. Signals that pass every book rule are still shown after the day's $100 is used, with a ⚠️ warning on the site, app and alert.
 7. **News:** blocks new trades 60 min before / 30 min after high-impact GBP or USD news.
 8. **AI second opinion (optional):** Claude reads the playbook, the result, the calendar and headlines, and says agree / caution / stay out. It never changes the numbers.
 

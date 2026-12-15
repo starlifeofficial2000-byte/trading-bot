@@ -176,13 +176,14 @@ def lot_size(max_risk_usd: float, stop_pips: float, limit: str = "") -> dict:
 
 
 def risk_budget(per_trade: float, daily: float, used_today: float) -> dict:
-    """How much the next trade may risk: the per-trade limit, or less when today's limit is nearly used."""
+    """Dollar limits. Every trade is sized to the per-trade limit. The daily limit only warns:
+    Daniel wants signals shown even after the day's signals have risked it all."""
     def n(x):  # 40.0 -> 40 so the website and app show "$40", not "$40.0"
         x = round(float(x), 2)
         return int(x) if x.is_integer() else x
     left = max(daily - used_today, 0.0)
     return dict(per_trade=n(per_trade), daily=n(daily), used_today=n(used_today), left_today=n(left),
-                max_this_trade=n(min(per_trade, left)))
+                over_daily=used_today + 1e-9 >= daily)
 
 
 # ---------------------------------------------------------------- the full analysis
@@ -207,6 +208,7 @@ class Analysis:
     position: dict = field(default_factory=dict)
     risk: dict = field(default_factory=dict)        # dollar limits: per_trade, daily, used_today, left_today
     trade_status: str | None = None   # BUY / SELL / BUY STOP / SELL STOP the plan is for, even if blocked
+    risk_warning: str | None = None   # set when today's signals already reached the daily limit
     checklist: list = field(default_factory=list)   # [{"rule", "ok", "detail"}]
     levels: list = field(default_factory=list)
     ma21: float | None = None
@@ -334,14 +336,12 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
                             detail=(f"{a.reward_risk}:1" if a.reward_risk else "No room") +
                             (f" (next level {first_target:.5f} is too close)" if not rr_ok and first_target else "")))
     r = a.risk
-    day_is_limit = r["left_today"] < r["per_trade"]
-    limit = (f" (only ${r['left_today']:g} of today's ${r['daily']:g} is left)" if day_is_limit
-             else f" (${r['per_trade']:g} per trade)")
-    a.position = lot_size(r["max_this_trade"], a.stop_pips, limit)
-    a.checklist.append(dict(rule=f"Risk at most ${r['per_trade']:g} per trade and ${r['daily']:g} a day",
-                            ok=a.position["ok"],
-                            detail=a.position["note"] or (f"{a.position['lots']} lots, risking ${a.position['risk_usd']:g}"
-                                                          f" (${r['left_today']:g} of ${r['daily']:g} left today)")))
+    a.position = lot_size(r["per_trade"], a.stop_pips, f" (${r['per_trade']:g} per trade)")
+    a.checklist.append(dict(rule=f"Risk at most ${r['per_trade']:g} per trade", ok=a.position["ok"],
+                            detail=a.position["note"] or f"{a.position['lots']} lots, risking ${a.position['risk_usd']:g}"))
+    if r["over_daily"]:
+        a.risk_warning = (f"Today's signals already risked ${r['used_today']:g}, your ${r['daily']:g} daily limit. "
+                          "This one passed every book rule, but taking it is your choice.")
     a.trade_status = ("BUY" if want == 1 else "SELL") + (" STOP" if pending else "")
 
     if not rr_ok:
@@ -349,11 +349,7 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     elif news_block:
         a.status, a.headline = "WAIT", f"Signal found but news is close: {news_block}"
     elif not a.position["ok"]:
-        a.status = "WAIT"
-        too_wide = C.MIN_LOT * C.PIP_VALUE_PER_LOT * a.stop_pips > r["per_trade"]
-        a.headline = ("Signal found but the stop is too wide for your risk limit. Skip it." if too_wide else
-                      f"Daily risk limit reached: ${r['used_today']:g} of ${r['daily']:g} already risked today. "
-                      "No new trades until tomorrow (00:00 UTC).")
+        a.status, a.headline = "WAIT", "Signal found but the stop is too wide for your $" + f"{r['per_trade']:g} limit. Skip it."
     else:
         a.status = a.trade_status
         a.headline = f"{a.status} setup: {sig['name']} on {tf} " + ("; ".join(a.zone))

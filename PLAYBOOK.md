@@ -46,5 +46,6 @@ Edit it if your trading rules change.
 - Pair: GBP/USD. Analysis: 4H (with daily/weekly for context). Entries: 15 minute chart.
 - Risk: at most $40 per trade, $100 a day (set in .env as RISK_PER_TRADE_USD and DAILY_RISK_USD).
   On GBP/USD 1 pip = $10 per 1.00 lot, so lots = $ risk / (stop pips x $10). Example: a 20-pip stop
-  with $40 = 0.20 lot. Once a day's signals have risked $100, no new signals until the next day.
+  with $40 = 0.20 lot. Once a day's signals have risked $100, signals still show (only if every rule
+  above is met) but carry a warning that the daily limit is used.
 - Avoid opening trades in the hour before, or 30 minutes after, high-impact GBP or USD news.

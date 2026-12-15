@@ -117,7 +117,7 @@ function render(s) {
     <tr><td>Reward : risk</td><td>${a.reward_risk ?? "–"} : 1</td></tr>
     <tr><td>Lot size</td><td>${p.ok ? p.lots : "too risky"}</td></tr>
     <tr><td>Money at risk</td><td>$${p.risk_usd ?? "–"}</td></tr>` : `<tr><td>No trade right now</td><td></td></tr>`;
-  document.getElementById("plannote").textContent = (p.note || "") + (a.signal ? ` Signal: ${a.signal} on ${a.signal_tf}.` : "");
+  document.getElementById("plannote").textContent = (a.risk_warning ? "⚠️ " + a.risk_warning + " " : "") + (p.note || "") + (a.signal ? ` Signal: ${a.signal} on ${a.signal_tf}.` : "");
   document.getElementById("checklist").innerHTML = a.checklist.map(c =>
     `<li class="${c.ok ? "ok" : "no"}">${esc(c.rule)}<small>${esc(c.detail)}</small></li>`).join("");
   const near = [...a.levels].sort((x, y) => Math.abs(x.price - a.price) - Math.abs(y.price - a.price)).slice(0, 8).sort((x, y) => y.price - x.price);

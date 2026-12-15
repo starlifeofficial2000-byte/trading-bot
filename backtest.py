@@ -6,9 +6,9 @@ Usage:
 Input: 15-minute candles with columns time, open, high, low, close
 (export from MetaTrader 5: View > Symbols > Bars > GBPUSD M15 > Export).
 The script builds the 4H, daily and weekly candles itself. News filtering is not simulated.
-Each trade is sized like the live site: at most --risk-trade dollars lost at the stop, and at most
---risk-day dollars risked by all trades opened on the same day (UTC). A trade is skipped when even
-0.01 lot would break those limits.
+Each trade is sized like the live site: at most --risk-trade dollars lost at the stop (skipped when
+even 0.01 lot would lose more). Like the live site, trades after the day's --risk-day dollars are
+used up are still taken; the report counts how many.
 """
 import argparse
 
@@ -55,7 +55,7 @@ def run(m15, balance=100.0, risk_trade=40.0, risk_day=100.0, step=1):
                 pnl = pos["risk_usd"] * r
                 balance += pnl
                 trades.append(dict(open_time=pos["time"], close_time=bar["time"], side=pos["dir"], signal=pos["signal"],
-                                   entry=pos["entry"], sl=pos["sl"], tp=pos["tp"], lots=pos["lots"], R=r, pnl=round(pnl, 2), balance=round(balance, 2)))
+                                   entry=pos["entry"], sl=pos["sl"], tp=pos["tp"], lots=pos["lots"], over_daily=pos["over_daily"], R=r, pnl=round(pnl, 2), balance=round(balance, 2)))
                 pos = None
             continue
         t = bar["time"]
@@ -71,7 +71,7 @@ def run(m15, balance=100.0, risk_trade=40.0, risk_day=100.0, step=1):
         if a.status != "WAIT" and a.take_profit and a.reward_risk:
             pos = dict(dir=a.status.split()[0], entry=a.entry, sl=a.stop_loss, tp=a.take_profit, rr=a.reward_risk,
                        signal=a.signal, time=t, i=i, pending="STOP" in a.status,
-                       lots=a.position["lots"], risk_usd=a.position["risk_usd"])
+                       lots=a.position["lots"], risk_usd=a.position["risk_usd"], over_daily=a.risk["over_daily"])
             day_risk[day] = day_risk.get(day, 0.0) + a.position["risk_usd"]
     tr = pd.DataFrame(trades)
     return tr, start, balance
@@ -86,6 +86,7 @@ def report(tr, start, end):
     dd = ((eq - eq.cummax()) / eq.cummax()).min()
     print(f"Trades: {len(tr)} | Win rate: {wins:.0%} | Average R: {tr['R'].mean():.2f} | Total R: {tr['R'].sum():.1f}")
     print(f"Balance: ${start:.2f} -> ${end:.2f} ({end / start - 1:+.1%}) | Worst drawdown: {dd:.1%}")
+    print(f"Trades taken after the day's risk limit was used: {int(tr['over_daily'].sum())}")
     print(tr.groupby("signal")["R"].agg(["count", "mean", "sum"]).round(2).to_string())
 
 

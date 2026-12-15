@@ -117,6 +117,7 @@ def build_alert(a: dict) -> tuple[str, str, bool] | None:
                f"Reward:risk {a.get('reward_risk')}:1\n"
                f"Size: {html.escape(str(size))}, risking ${p.get('risk_usd', '-')}\n\n"
                f"Why: {html.escape('; '.join(a.get('zone', [])))}\n"
+               + (f"⚠️ {html.escape(a['risk_warning'])}\n" if a.get("risk_warning") else "") +
                f"Check the chart in MT5 before you trade.")
         return signal_key(a["status"], a.get("entry")), msg, True
 

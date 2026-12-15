@@ -1,13 +1,14 @@
 """Replay the rule engine over history to see how its suggestions would have done.
 
 Usage:
-  python backtest.py GBPUSD_M15.csv [--balance 100] [--risk 1]
+  python backtest.py GBPUSD_M15.csv [--balance 100] [--risk-trade 40] [--risk-day 100]
 
 Input: 15-minute candles with columns time, open, high, low, close
 (export from MetaTrader 5: View > Symbols > Bars > GBPUSD M15 > Export).
 The script builds the 4H, daily and weekly candles itself. News filtering is not simulated.
-Trades that need less than 0.01 lot are still counted at the 1% risk, so the result
-shows the strategy's edge; your real $100 account may have to skip some of them.
+Each trade is sized like the live site: at most --risk-trade dollars lost at the stop (skipped when
+even 0.01 lot would lose more). Like the live site, trades after the day's --risk-day dollars are
+used up are still taken; the report counts how many.
 """
 import argparse
 
@@ -33,9 +34,10 @@ def load(path):
     return df[["time", "open", "high", "low", "close"]].sort_values("time").reset_index(drop=True)
 
 
-def run(m15, balance=100.0, risk=1.0, step=1):
+def run(m15, balance=100.0, risk_trade=40.0, risk_day=100.0, step=1):
     h4_all, d1_all, w1_all = resample(m15, "4h"), resample(m15, "1D"), resample(m15, "W-MON")
     trades, pos, start = [], None, balance
+    day_risk = {}   # date -> dollars risked by trades opened that day
     for i in range(200, len(m15), step):
         bar = m15.iloc[i]
         if pos:
@@ -50,10 +52,10 @@ def run(m15, balance=100.0, risk=1.0, step=1):
             hit_tp = bar["high"] >= pos["tp"] if d == 1 else bar["low"] <= pos["tp"]
             if hit_sl or hit_tp:
                 r = -1.0 if hit_sl else pos["rr"]           # stop counted first if both hit
-                pnl = balance * risk / 100 * r
+                pnl = pos["risk_usd"] * r
                 balance += pnl
                 trades.append(dict(open_time=pos["time"], close_time=bar["time"], side=pos["dir"], signal=pos["signal"],
-                                   entry=pos["entry"], sl=pos["sl"], tp=pos["tp"], R=r, pnl=round(pnl, 2), balance=round(balance, 2)))
+                                   entry=pos["entry"], sl=pos["sl"], tp=pos["tp"], lots=pos["lots"], over_daily=pos["over_daily"], R=r, pnl=round(pnl, 2), balance=round(balance, 2)))
                 pos = None
             continue
         t = bar["time"]
@@ -63,10 +65,14 @@ def run(m15, balance=100.0, risk=1.0, step=1):
         w1 = w1_all[w1_all["time"] + pd.Timedelta(days=7) <= t]
         if len(h4) < 60 or len(d1) < 30:
             continue
-        a = engine.analyse(w1.tail(150), d1.tail(300), h4.tail(400), m15.iloc[max(0, i - 199):i + 1], balance, risk)
+        day = t.date()
+        a = engine.analyse(w1.tail(150), d1.tail(300), h4.tail(400), m15.iloc[max(0, i - 199):i + 1],
+                           risk_per_trade=risk_trade, daily_risk=risk_day, risk_used_today=day_risk.get(day, 0.0))
         if a.status != "WAIT" and a.take_profit and a.reward_risk:
             pos = dict(dir=a.status.split()[0], entry=a.entry, sl=a.stop_loss, tp=a.take_profit, rr=a.reward_risk,
-                       signal=a.signal, time=t, i=i, pending="STOP" in a.status)
+                       signal=a.signal, time=t, i=i, pending="STOP" in a.status,
+                       lots=a.position["lots"], risk_usd=a.position["risk_usd"], over_daily=a.risk["over_daily"])
+            day_risk[day] = day_risk.get(day, 0.0) + a.position["risk_usd"]
     tr = pd.DataFrame(trades)
     return tr, start, balance
 
@@ -80,6 +86,7 @@ def report(tr, start, end):
     dd = ((eq - eq.cummax()) / eq.cummax()).min()
     print(f"Trades: {len(tr)} | Win rate: {wins:.0%} | Average R: {tr['R'].mean():.2f} | Total R: {tr['R'].sum():.1f}")
     print(f"Balance: ${start:.2f} -> ${end:.2f} ({end / start - 1:+.1%}) | Worst drawdown: {dd:.1%}")
+    print(f"Trades taken after the day's risk limit was used: {int(tr['over_daily'].sum())}")
     print(tr.groupby("signal")["R"].agg(["count", "mean", "sum"]).round(2).to_string())
 
 
@@ -87,9 +94,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("csv")
     ap.add_argument("--balance", type=float, default=100)
-    ap.add_argument("--risk", type=float, default=1)
+    ap.add_argument("--risk-trade", type=float, default=40, help="most dollars one trade may lose")
+    ap.add_argument("--risk-day", type=float, default=100, help="most dollars all of one day's trades may risk")
     args = ap.parse_args()
-    tr, s, e = run(load(args.csv), args.balance, args.risk)
+    tr, s, e = run(load(args.csv), args.balance, args.risk_trade, args.risk_day)
     report(tr, s, e)
     tr.to_csv("trades.csv", index=False)
     print("All trades saved to trades.csv")

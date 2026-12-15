@@ -8,7 +8,8 @@ The book's method in three questions:
   3. The SIGNAL - a pin bar, engulfing bar, inside bar, or inside bar false breakout
                   at the level, in the direction of the trend.
   Then: stop loss beyond the pattern, target at the next support/resistance,
-  only trade if reward >= 2 x risk, and risk at most 1% of the account.
+  only trade if reward >= 2 x risk. Lot size keeps the loss at the stop within Daniel's
+  dollar limits ($40 per trade, $100 a day by default, see config.py).
 
 Daniel analyses on 4H and enters on 15m, so the 4H (plus daily/weekly) decides
 direction and the zone, and the 15m chart gives the entry candle inside that zone.
@@ -162,17 +163,27 @@ def candle_pattern(df: pd.DataFrame) -> dict | None:
 
 # ---------------------------------------------------------------- money management
 
-def lot_size(balance: float, risk_pct: float, stop_pips: float) -> dict:
-    risk_usd = balance * risk_pct / 100
-    raw = risk_usd / (stop_pips * C.PIP_VALUE_PER_LOT) if stop_pips > 0 else 0
-    lots = math.floor(raw / C.MIN_LOT) * C.MIN_LOT
+def lot_size(max_risk_usd: float, stop_pips: float, limit: str = "") -> dict:
+    """Biggest lot (in 0.01 steps) whose loss at the stop loss is at most max_risk_usd."""
+    raw = max_risk_usd / (stop_pips * C.PIP_VALUE_PER_LOT) if stop_pips > 0 and max_risk_usd > 0 else 0
+    lots = math.floor(raw / C.MIN_LOT + 1e-9) * C.MIN_LOT
     if lots < C.MIN_LOT:
         min_risk = C.MIN_LOT * C.PIP_VALUE_PER_LOT * stop_pips
-        return dict(lots=0.0, risk_usd=round(risk_usd, 2), ok=False,
+        return dict(lots=0.0, risk_usd=round(max(max_risk_usd, 0), 2), ok=False,
                     note=(f"Stop is {stop_pips:.1f} pips. The smallest trade (0.01 lot) would risk "
-                          f"${min_risk:.2f} = {min_risk / balance * 100:.1f}% of your account, more than your "
-                          f"{risk_pct:g}% rule. Skip it, or accept the higher risk knowingly."))
-    return dict(lots=round(lots, 2), risk_usd=round(lots * C.PIP_VALUE_PER_LOT * stop_pips, 2), ok=True, note="")
+                          f"${min_risk:.2f}, more than the ${max(max_risk_usd, 0):.2f} allowed{limit}. Skip it."))
+    return dict(lots=round(lots, 2), risk_usd=round(float(lots * C.PIP_VALUE_PER_LOT * stop_pips), 2), ok=True, note="")
+
+
+def risk_budget(per_trade: float, daily: float, used_today: float) -> dict:
+    """Dollar limits. Every trade is sized to the per-trade limit. The daily limit only warns:
+    Daniel wants signals shown even after the day's signals have risked it all."""
+    def n(x):  # 40.0 -> 40 so the website and app show "$40", not "$40.0"
+        x = round(float(x), 2)
+        return int(x) if x.is_integer() else x
+    left = max(daily - used_today, 0.0)
+    return dict(per_trade=n(per_trade), daily=n(daily), used_today=n(used_today), left_today=n(left),
+                over_daily=used_today + 1e-9 >= daily)
 
 
 # ---------------------------------------------------------------- the full analysis
@@ -195,6 +206,9 @@ class Analysis:
     target_pips: float | None = None
     reward_risk: float | None = None
     position: dict = field(default_factory=dict)
+    risk: dict = field(default_factory=dict)        # dollar limits: per_trade, daily, used_today, left_today
+    trade_status: str | None = None   # BUY / SELL / BUY STOP / SELL STOP the plan is for, even if blocked
+    risk_warning: str | None = None   # set when today's signals already reached the daily limit
     checklist: list = field(default_factory=list)   # [{"rule", "ok", "detail"}]
     levels: list = field(default_factory=list)
     ma21: float | None = None
@@ -211,9 +225,11 @@ def _near(price: float, level: float, tol: float) -> bool:
 
 
 def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFrame,
-            balance: float = C.ACCOUNT_BALANCE, risk_pct: float = C.RISK_PERCENT,
-            news_block: str | None = None) -> Analysis:
+            news_block: str | None = None, risk_per_trade: float = C.RISK_PER_TRADE_USD,
+            daily_risk: float = C.DAILY_RISK_USD, risk_used_today: float = 0.0) -> Analysis:
+    """risk_used_today = dollars already risked by today's earlier signals (see notify.risk_spent_today)."""
     a = Analysis(news_block=news_block)
+    a.risk = risk_budget(risk_per_trade, daily_risk, risk_used_today)
     a.price = float(m15["close"].iloc[-1]) if len(m15) else float(h4["close"].iloc[-1])
     atr4 = float(atr(h4).iloc[-1])
     tol = 0.35 * atr4
@@ -319,17 +335,22 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     a.checklist.append(dict(rule="Reward at least 2 x risk before the next level", ok=rr_ok,
                             detail=(f"{a.reward_risk}:1" if a.reward_risk else "No room") +
                             (f" (next level {first_target:.5f} is too close)" if not rr_ok and first_target else "")))
-    a.position = lot_size(balance, risk_pct, a.stop_pips)
-    a.checklist.append(dict(rule=f"Fits the {risk_pct:g}% risk rule", ok=a.position["ok"],
-                            detail=a.position["note"] or f"{a.position['lots']} lots, risking ${a.position['risk_usd']}"))
+    r = a.risk
+    a.position = lot_size(r["per_trade"], a.stop_pips, f" (${r['per_trade']:g} per trade)")
+    a.checklist.append(dict(rule=f"Risk at most ${r['per_trade']:g} per trade", ok=a.position["ok"],
+                            detail=a.position["note"] or f"{a.position['lots']} lots, risking ${a.position['risk_usd']:g}"))
+    if r["over_daily"]:
+        a.risk_warning = (f"Today's signals already risked ${r['used_today']:g}, your ${r['daily']:g} daily limit. "
+                          "This one passed every book rule, but taking it is your choice.")
+    a.trade_status = ("BUY" if want == 1 else "SELL") + (" STOP" if pending else "")
 
     if not rr_ok:
         a.status, a.headline = "WAIT", "Signal found but reward is under 2:1. Skip it."
     elif news_block:
         a.status, a.headline = "WAIT", f"Signal found but news is close: {news_block}"
+    elif not a.position["ok"]:
+        a.status, a.headline = "WAIT", "Signal found but the stop is too wide for your $" + f"{r['per_trade']:g} limit. Skip it."
     else:
-        a.status = "BUY" if want == 1 else "SELL"
-        if pending:
-            a.status += " STOP"
+        a.status = a.trade_status
         a.headline = f"{a.status} setup: {sig['name']} on {tf} " + ("; ".join(a.zone))
     return a

@@ -37,11 +37,15 @@ Edit it if your trading rules change.
 - **Only take trades with at least 2:1 reward to risk.**
 
 ## Money management
-- Risk **1% of the account** per trade (beginners: never more than 1%; nobody more than 2%).
+- Daniel's limits (his choice, Dec 2026): risk **at most $40 per trade** and **at most $100 a day** in total.
+  The book itself suggests 1% of the account per trade (never more than 2%).
 - Size the trade by the stop distance, not by feeling.
 - Expect losing streaks. A loss does not mean the analysis was wrong.
 
 ## Daniel's setup
 - Pair: GBP/USD. Analysis: 4H (with daily/weekly for context). Entries: 15 minute chart.
-- Account: $100 real, 1% risk = $1 per trade. On GBP/USD 0.01 lot = about $0.10 per pip, so a 1% risk allows a stop of at most 10 pips at the minimum lot size. Wider stops break the 1% rule.
+- Risk: at most $40 per trade, $100 a day (set in .env as RISK_PER_TRADE_USD and DAILY_RISK_USD).
+  On GBP/USD 1 pip = $10 per 1.00 lot, so lots = $ risk / (stop pips x $10). Example: a 20-pip stop
+  with $40 = 0.20 lot. Once a day's signals have risked $100, signals still show (only if every rule
+  above is met) but carry a warning that the daily limit is used.
 - Avoid opening trades in the hour before, or 30 minutes after, high-impact GBP or USD news.

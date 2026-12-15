@@ -36,7 +36,7 @@
 <body>
 <header>
   <div><h1>{{ symbol }} trade assistant</h1>
-  <span class="muted">Account ${{ balance|int }} · risk {{ risk }}% per trade · <span id="updated">loading…</span></span></div>
+  <span class="muted">Account ${{ balance|int }} · risk max ${{ risk_trade|int }} per trade, ${{ risk_day|int }} a day (<span id="riskleft">–</span> left today) · <span id="updated">loading…</span></span></div>
   <div style="display:flex;gap:8px;align-items:center">
     <span id="live" class="muted"></span>
     <button id="install" hidden>Install app</button>
@@ -109,6 +109,7 @@ function render(s) {
   document.getElementById("headline").textContent = a.headline;
   document.getElementById("bias").textContent = a.bias + " · price " + fmt(a.price);
   const p = a.position || {};
+  if (a.risk && a.risk.left_today != null) document.getElementById("riskleft").textContent = "$" + a.risk.left_today;
   document.getElementById("plan").innerHTML = a.entry ? `
     <tr><td>${a.status.includes("STOP") ? "Pending order at" : "Entry"}</td><td>${fmt(a.entry)}</td></tr>
     <tr><td>Stop loss (SL)</td><td>${fmt(a.stop_loss)} &nbsp;(${a.stop_pips} pips)</td></tr>
@@ -116,7 +117,7 @@ function render(s) {
     <tr><td>Reward : risk</td><td>${a.reward_risk ?? "–"} : 1</td></tr>
     <tr><td>Lot size</td><td>${p.ok ? p.lots : "too risky"}</td></tr>
     <tr><td>Money at risk</td><td>$${p.risk_usd ?? "–"}</td></tr>` : `<tr><td>No trade right now</td><td></td></tr>`;
-  document.getElementById("plannote").textContent = (p.note || "") + (a.signal ? ` Signal: ${a.signal} on ${a.signal_tf}.` : "");
+  document.getElementById("plannote").textContent = (a.risk_warning ? "⚠️ " + a.risk_warning + " " : "") + (p.note || "") + (a.signal ? ` Signal: ${a.signal} on ${a.signal_tf}.` : "");
   document.getElementById("checklist").innerHTML = a.checklist.map(c =>
     `<li class="${c.ok ? "ok" : "no"}">${esc(c.rule)}<small>${esc(c.detail)}</small></li>`).join("");
   const near = [...a.levels].sort((x, y) => Math.abs(x.price - a.price) - Math.abs(y.price - a.price)).slice(0, 8).sort((x, y) => y.price - x.price);

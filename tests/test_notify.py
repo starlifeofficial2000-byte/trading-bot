@@ -1,3 +1,5 @@
+import time
+
 from app import notify
 
 
@@ -34,3 +36,24 @@ def test_each_alert_sent_once(monkeypatch):
     assert notify.maybe_alert(base())
     assert notify.maybe_alert(base()) is None          # same heads-up within 4 hours: skipped
     assert len(sent) == 1
+
+
+def test_signals_sent_today_count_against_daily_risk(tmp_path, monkeypatch):
+    monkeypatch.setattr(notify, "HISTORY_FILE", tmp_path / "alerts.json")
+    sig = base(status="SELL", entry=1.27, stop_loss=1.272, take_profit=1.266,
+               position={"ok": True, "lots": 0.2, "risk_usd": 40.0})
+    notify.record(sig, notify.signal_key("SELL", 1.27), True)
+    notify.record(sig, notify.signal_key("SELL", 1.27), True)          # same signal twice: counted once
+    notify.record(dict(sig, entry=1.28, position={"ok": True, "lots": 0.1, "risk_usd": 30.0}),
+                  notify.signal_key("SELL", 1.28), True)
+    notify.record(base(), "headsup:BUY", False)                         # heads-ups risk nothing
+    assert sum(notify.risk_spent_today().values()) == 70.0
+    assert notify.risk_spent_today(now=time.time() + 86400) == {}        # new day, fresh $100
+
+
+def test_signal_alert_warns_when_daily_limit_used():
+    a = base(status="SELL", signal="Bearish pin bar", signal_tf="15m", entry=1.27, stop_loss=1.272,
+             take_profit=1.266, reward_risk=2.0, position={"ok": True, "lots": 0.2, "risk_usd": 40.0},
+             risk_warning="Today's signals already risked $120, your $100 daily limit.")
+    key, msg, is_signal = notify.build_alert(a)
+    assert is_signal and "0.2 lots" in msg and "⚠️ Today&#x27;s signals already risked $120" in msg  # escaped for Telegram HTML

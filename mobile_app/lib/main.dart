@@ -671,6 +671,12 @@ class _SignalCard extends StatelessWidget {
             Text(a['headline'] ?? '', style: const TextStyle(fontSize: 16)),
             const SizedBox(height: 4),
             Text(a['bias'] ?? '', style: const TextStyle(color: Colors.grey)),
+            if (a['risk'] is Map && a['risk']['left_today'] != null)
+              Text(
+                'Risk left today: \$${a['risk']['left_today']} of \$${a['risk']['daily']}'
+                ' (max \$${a['risk']['per_trade']} per trade)',
+                style: const TextStyle(color: Colors.grey),
+              ),
             if (a['entry'] != null) ...[
               const Divider(height: 24),
               row(
@@ -690,6 +696,10 @@ class _SignalCard extends StatelessWidget {
               row('Money at risk', '\$${p['risk_usd'] ?? '–'}'),
               if (a['signal'] != null)
                 row('Signal', '${a['signal']} (${a['signal_tf']})'),
+            ],
+            if (a['risk_warning'] != null) ...[
+              const SizedBox(height: 8),
+              Text('⚠️ ${a['risk_warning']}', style: const TextStyle(color: amber)),
             ],
             if (a['news_block'] != null) ...[
               const SizedBox(height: 8),

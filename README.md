@@ -10,12 +10,12 @@ These are suggestions, not financial advice. No system wins every trade.
 ## How it decides
 Right after every 15-minute candle closes (:00, :15, :30, :45 plus 45 seconds) it:
 1. Downloads the new 15m candle (4H, daily and weekly only when a new one has closed).
-2. **Trend:** reads market structure top-down (weekly → daily → 4H). Choppy or conflicting = no trade.
+2. **Trend:** reads market structure top-down (weekly → daily → 4H). Choppy or conflicting = no trade. The daily chart must also be trending the same way as the trade (`DAILY_TREND=1`, set `0` to turn off).
 3. **Level:** finds support/resistance from swing points, the 21 and 8 moving averages, and the 50–61.8% Fibonacci zone. Price must be at one of them.
 4. **Signal:** looks for a pin bar, engulfing bar, inside bar or inside bar false breakout on the last closed 4H candle, then the 15m candle, in the trend direction.
-5. **Plan:** stop beyond the signal candle's tail plus half a 15m ATR (the average 15m candle size), target at the next level, only if reward ≥ 2 × risk. The extra room stops normal 15m noise from closing a good trade minutes after entry; change it with `STOP_ATR` in `.env` (`0` = stop right at the tail like the book, `0.5` default, `1` = a full ATR).
+5. **Plan:** stop just beyond the signal candle's tail (the book's stop), target at the next level, only if reward ≥ 2 × risk. `STOP_ATR` in `.env` can add extra room in 15m ATRs (default `0`; wider stops tested worse on 4 years of data).
 6. **Risk:** lot size so a trade loses at most $40 at its stop loss, and all of one day's signals risk at most $100 together (change with `RISK_PER_TRADE_USD` and `DAILY_RISK_USD` in `.env`). The day resets at 00:00 UTC. The bot can't see your broker, so it counts every signal it sends as a trade you took. Signals that pass every book rule are still shown after the day's $100 is used, with a ⚠️ warning on the site, app and alert.
-7. **Sessions:** only suggests trades (and heads-ups) while the London (08:00-17:00 London time) or New York (08:00-17:00 New York time) session is open. In Ghana/UTC that is 08:00-22:00 in winter and 07:00-21:00 in summer. Change with `TRADING_SESSIONS` in `.env` (`london`, `newyork`, or `all`).
+7. **Sessions:** only suggests trades (and heads-ups) while the London session is open (08:00-17:00 London time: 08:00-17:00 Ghana time in winter, 07:00-16:00 in summer). Change with `TRADING_SESSIONS` in `.env` (`london`, `newyork`, `london,newyork` or `all`). On 4 years of data, New York afternoon signals lost money.
 8. **News:** blocks new trades 60 min before / 30 min after high-impact GBP or USD news.
 9. **AI second opinion (optional):** Claude reads the playbook, the result, the calendar and headlines, and says agree / caution / stay out. It never changes the numbers.
 10. **Results tracker:** every signal it sends is followed on the 15m chart until it hits its stop loss or take profit (a pending order not reached in 4 hours counts as not triggered). Each result goes to your phone, and the website's "Results of past signals" card shows the win rate and total R. Saved in `data/results.json`; the full list is at `/api/results`.
@@ -94,8 +94,10 @@ Export GBP/USD **M15** history from MetaTrader 5 (View → Symbols → Bars → 
 ```bash
 pip install -r requirements.txt
 python backtest.py GBPUSD_M15.csv --balance 100 --risk-trade 40 --risk-day 100
-# compare stop widths: --stop-atr 0 (book tail), 0.5 (default), 1
+# compare stop widths: --stop-atr 0 (book tail, default), 0.5, 1
 ```
+Results on Daniel's MT5 data (Dec 2022 to Dec 2026, London session, daily trend filter, book stop): 437 trades, 29% win rate, +0.24R a trade, +105R in total, worst drawdown 23R. Past results do not guarantee future ones.
+
 It prints win rate, total R, the balance curve and results per signal type, and saves every trade to `trades.csv`.
 
 ## Run the checks

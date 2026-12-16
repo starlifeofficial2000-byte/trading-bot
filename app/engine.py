@@ -217,6 +217,7 @@ class Analysis:
     news_block: str | None = None
     session_block: str | None = None  # set outside the London / New York sessions
     session: str = ""                 # which session is open now, for the website and app
+    daily_ok: bool = True             # False when the daily trend filter blocks this direction
 
     def to_dict(self):
         return asdict(self)
@@ -246,9 +247,10 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
             news_block: str | None = None, session_block: str | None = None, session: str = "",
             risk_per_trade: float = C.RISK_PER_TRADE_USD,
             daily_risk: float = C.DAILY_RISK_USD, risk_used_today: float = 0.0,
-            stop_atr: float = C.STOP_ATR) -> Analysis:
+            stop_atr: float = C.STOP_ATR, daily_trend: bool = C.DAILY_TREND) -> Analysis:
     """risk_used_today = dollars already risked by today's earlier signals (see notify.risk_spent_today).
-    stop_atr = extra room beyond the signal candle's tail, in multiples of the 15m ATR (see config.STOP_ATR)."""
+    stop_atr = extra room beyond the signal candle's tail, in multiples of the 15m ATR (see config.STOP_ATR).
+    daily_trend = only trade in the direction the daily chart is trending (see config.DAILY_TREND)."""
     a = Analysis(news_block=news_block, session_block=session_block, session=session)
     a.risk = risk_budget(risk_per_trade, daily_risk, risk_used_today)
     a.price = float(m15["close"].iloc[-1]) if len(m15) else float(h4["close"].iloc[-1])
@@ -304,6 +306,14 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     a.checklist.append(dict(rule="Price at a key level (S/R, 21 MA or 50-61.8% Fib)", ok=bool(a.zone),
                             detail="; ".join(a.zone) or "Price is between levels: wait for a pullback"))
 
+    # Daily trend filter: the trade must go the same way as the daily chart's trend (higher highs and
+    # higher lows for buys, lower highs and lower lows for sells). Top-down analysis from the book;
+    # on 4 years of MT5 data this was the filter that held up on years it was not tuned on.
+    if daily_trend:
+        a.daily_ok = (want == 1 and s["daily"] == "up") or (want == -1 and s["daily"] == "down")
+        a.checklist.append(dict(rule="Daily chart trends the same way", ok=a.daily_ok,
+                                detail=f"Daily {s['daily']}" + ("" if a.daily_ok or not a.side else f": no {a.side.lower()}s")))
+
     # 3. SIGNAL: 4H candle first (stronger), then 15m entry candle
     sig, tf = None, None
     for frame, name in ((h4, "4H"), (m15, "15m")):
@@ -327,7 +337,7 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     a.checklist.append(dict(rule="London or New York session open", ok=not session_block,
                             detail=session_block or session or "Open"))
 
-    if not (direction is not None and a.zone and sig and want in (1, -1)):
+    if not (direction is not None and a.zone and sig and want in (1, -1) and a.daily_ok):
         a.status = "WAIT"
         a.headline = a.bias if direction is None else "Waiting: " + next(c["detail"] for c in a.checklist if not c["ok"])
         return a

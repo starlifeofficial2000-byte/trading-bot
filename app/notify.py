@@ -123,7 +123,7 @@ def build_alert(a: dict) -> tuple[str, str, bool] | None:
 
     if a.get("session_block"):   # outside London / New York: no heads-ups either
         return None
-    if trend_ok and level_ok and not a.get("signal"):
+    if trend_ok and level_ok and a.get("daily_ok", True) and not a.get("signal"):
         bias = a.get("bias", "")
         side = a.get("side")
         if not side:

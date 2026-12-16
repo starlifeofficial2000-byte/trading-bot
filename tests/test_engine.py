@@ -127,3 +127,14 @@ def test_stop_leaves_atr_room_beyond_the_tail():
     atr15 = float(engine.atr(df.tail(200)).iloc[-1])
     assert tight.status == "SELL"
     assert abs((room.stop_loss - tight.stop_loss) - 0.5 * atr15) < 1e-4   # SELL: the stop moves up
+
+
+def test_daily_trend_filter_needs_the_daily_chart_trending_the_same_way(monkeypatch):
+    df = _signal_data()                       # 4H/15m give a SELL
+    d1 = df.copy()
+    real = engine.market_structure
+    monkeypatch.setattr(engine, "market_structure", lambda x, k=3: "range" if x is d1 else real(x, k))
+    blocked = engine.analyse(df, d1, df, df.tail(200), daily_trend=True)   # daily is ranging, not falling
+    assert blocked.status == "WAIT" and not blocked.daily_ok
+    assert any(c["rule"].startswith("Daily") and not c["ok"] for c in blocked.checklist)
+    assert engine.analyse(df, d1, df, df.tail(200), daily_trend=False).status == "SELL"

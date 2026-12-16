@@ -5,7 +5,8 @@ Usage:
 
 Input: 15-minute candles with columns time, open, high, low, close
 (export from MetaTrader 5: View > Symbols > Bars > GBPUSD M15 > Export).
-The script builds the 4H, daily and weekly candles itself. News filtering is not simulated.
+The script builds the 4H, daily and weekly candles itself and applies TRADING_SESSIONS like the
+live site. MT5 server time is converted to UTC (use --utc if the file is already UTC). News filtering is not simulated.
 Each trade is sized like the live site: at most --risk-trade dollars lost at the stop (skipped when
 even 0.01 lot would lose more). Like the live site, trades after the day's --risk-day dollars are
 used up are still taken; the report counts how many.
@@ -14,7 +15,7 @@ import argparse
 
 import pandas as pd
 
-from app import engine
+from app import engine, sessions
 
 
 def resample(df, rule):
@@ -23,14 +24,20 @@ def resample(df, rule):
             .dropna().reset_index())
 
 
-def load(path):
+def load(path, server_time=True):
+    """MT5 exports use the broker's server time. Most brokers (MetaQuotes included) run New York time
+    + 7 hours, so each week opens at 00:00 Monday; server_time=True converts that to UTC."""
     df = pd.read_csv(path, sep=None, engine="python")
     df.columns = [c.strip("<>").lower() for c in df.columns]
     if "time" not in df.columns and "date" in df.columns:  # MT5 export has separate DATE and TIME columns
         df["time"] = df["date"]
     elif "date" in df.columns:
         df["time"] = df["date"].astype(str) + " " + df["time"].astype(str)
-    df["time"] = pd.to_datetime(df["time"], utc=True)
+    t = pd.to_datetime(df["time"])
+    if server_time and t.dt.tz is None:
+        t = (t - pd.Timedelta(hours=7)).dt.tz_localize("America/New_York", ambiguous="NaT", nonexistent="NaT")
+    df["time"] = pd.to_datetime(t, utc=True)
+    df = df.dropna(subset=["time"])
     return df[["time", "open", "high", "low", "close"]].sort_values("time").reset_index(drop=True)
 
 
@@ -66,7 +73,10 @@ def run(m15, balance=100.0, risk_trade=40.0, risk_day=100.0, step=1, stop_atr=No
         if len(h4) < 60 or len(d1) < 30:
             continue
         day = t.date()
+        # the live site checks right after each 15m close, with the same session filter
+        now = (t + pd.Timedelta(minutes=15)).to_pydatetime()
         a = engine.analyse(w1.tail(150), d1.tail(300), h4.tail(400), m15.iloc[max(0, i - 199):i + 1],
+                           session_block=sessions.block(now),
                            risk_per_trade=risk_trade, daily_risk=risk_day, risk_used_today=day_risk.get(day, 0.0),
                            **({} if stop_atr is None else {"stop_atr": stop_atr}))
         if a.status != "WAIT" and a.take_profit and a.reward_risk:
@@ -97,9 +107,10 @@ if __name__ == "__main__":
     ap.add_argument("--balance", type=float, default=100)
     ap.add_argument("--risk-trade", type=float, default=40, help="most dollars one trade may lose")
     ap.add_argument("--risk-day", type=float, default=100, help="most dollars all of one day's trades may risk")
+    ap.add_argument("--utc", action="store_true", help="times in the file are already UTC (not MT5 server time)")
     ap.add_argument("--stop-atr", type=float, default=None, help="stop room beyond the tail in 15m ATRs (default: STOP_ATR)")
     args = ap.parse_args()
-    tr, s, e = run(load(args.csv), args.balance, args.risk_trade, args.risk_day, stop_atr=args.stop_atr)
+    tr, s, e = run(load(args.csv, server_time=not args.utc), args.balance, args.risk_trade, args.risk_day, stop_atr=args.stop_atr)
     report(tr, s, e)
     tr.to_csv("trades.csv", index=False)
     print("All trades saved to trades.csv")

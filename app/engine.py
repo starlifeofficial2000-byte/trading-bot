@@ -245,8 +245,10 @@ def _near(price: float, level: float, tol: float) -> bool:
 def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFrame,
             news_block: str | None = None, session_block: str | None = None, session: str = "",
             risk_per_trade: float = C.RISK_PER_TRADE_USD,
-            daily_risk: float = C.DAILY_RISK_USD, risk_used_today: float = 0.0) -> Analysis:
-    """risk_used_today = dollars already risked by today's earlier signals (see notify.risk_spent_today)."""
+            daily_risk: float = C.DAILY_RISK_USD, risk_used_today: float = 0.0,
+            stop_atr: float = C.STOP_ATR) -> Analysis:
+    """risk_used_today = dollars already risked by today's earlier signals (see notify.risk_spent_today).
+    stop_atr = extra room beyond the signal candle's tail, in multiples of the 15m ATR (see config.STOP_ATR)."""
     a = Analysis(news_block=news_block, session_block=session_block, session=session)
     a.risk = risk_budget(risk_per_trade, daily_risk, risk_used_today)
     a.price = float(m15["close"].iloc[-1]) if len(m15) else float(h4["close"].iloc[-1])
@@ -333,18 +335,22 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     # Trade plan: entry at the close of the signal candle (aggressive entry in the book),
     # stop beyond the pattern + spread buffer, target = next opposing key level.
     buf = C.SPREAD_PIPS * C.PIP
+    # Volatility room: the book puts the stop beyond the tail; we also leave stop_atr x the 15m ATR
+    # beyond it, so normal 15m noise does not stop the trade out minutes after entry.
+    room = stop_atr * float(atr(m15).iloc[-1]) if len(m15) else 0.0
     entry = a.price
     pending = sig["name"] == "Inside bar"
     if pending:  # book: enter on the breakout of the mother bar, not before
         entry = sig["high"] + buf if want == 1 else sig["low"] - buf
     if want == 1:
-        sl = sig["low"] - buf
+        sl = sig["low"] - buf - room
         targets = [l["price"] for l in resist if l["price"] > entry + buf]
     else:
-        sl = sig["high"] + buf
+        sl = sig["high"] + buf + room
         targets = [l["price"] for l in reversed(support) if l["price"] < entry - buf]
     # The stop sits beyond the signal candle's tail. If price is already past it, the signal has failed.
-    if (want == 1 and sl >= entry) or (want == -1 and sl <= entry):
+    tail = sl + want * room  # the stop right at the tail, before the volatility room
+    if (want == 1 and tail >= entry) or (want == -1 and tail <= entry):
         a.status = "WAIT"
         a.headline = f"Waiting: price already went past the {sig['name'].lower()}'s stop, so the signal has failed"
         return a

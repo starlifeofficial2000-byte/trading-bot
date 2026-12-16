@@ -33,6 +33,7 @@ Edit it if your trading rules change.
 ## Entries, stops and targets
 - Aggressive entry: enter at the close of the signal candle. Conservative entry: wait for a 50% retrace of the signal candle (better price, may be missed).
 - Stop loss: beyond the signal candle's tail (below for buys, above for sells).
+  The bot adds half a 15m ATR (average 15m candle size) beyond the tail so ordinary noise does not stop the trade out (STOP_ATR in .env).
 - Take profit: the next support (for sells) or resistance (for buys).
 - **Only take trades with at least 2:1 reward to risk.**
 

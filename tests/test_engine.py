@@ -118,3 +118,12 @@ def test_signal_dropped_when_price_already_passed_its_stop(monkeypatch):
                         lambda f: dict(name="Bearish pin bar", direction=-1, high=price - 0.0030, low=price - 0.0050))
     a = engine.analyse(df, df, df, df.tail(200))
     assert a.status == "WAIT" and "already went past" in a.headline
+
+
+def test_stop_leaves_atr_room_beyond_the_tail():
+    df = _signal_data()
+    tight = engine.analyse(df, df, df, df.tail(200), stop_atr=0)
+    room = engine.analyse(df, df, df, df.tail(200), stop_atr=0.5)
+    atr15 = float(engine.atr(df.tail(200)).iloc[-1])
+    assert tight.status == "SELL"
+    assert abs((room.stop_loss - tight.stop_loss) - 0.5 * atr15) < 1e-4   # SELL: the stop moves up

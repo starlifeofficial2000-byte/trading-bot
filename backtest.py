@@ -1,7 +1,7 @@
 """Replay the rule engine over history to see how its suggestions would have done.
 
 Usage:
-  python backtest.py GBPUSD_M15.csv [--balance 100] [--risk-trade 40] [--risk-day 100]
+  python backtest.py GBPUSD_M15.csv [--balance 100] [--risk-trade 40] [--risk-day 100] [--stop-atr 0.5]
 
 Input: 15-minute candles with columns time, open, high, low, close
 (export from MetaTrader 5: View > Symbols > Bars > GBPUSD M15 > Export).
@@ -34,7 +34,7 @@ def load(path):
     return df[["time", "open", "high", "low", "close"]].sort_values("time").reset_index(drop=True)
 
 
-def run(m15, balance=100.0, risk_trade=40.0, risk_day=100.0, step=1):
+def run(m15, balance=100.0, risk_trade=40.0, risk_day=100.0, step=1, stop_atr=None):
     h4_all, d1_all, w1_all = resample(m15, "4h"), resample(m15, "1D"), resample(m15, "W-MON")
     trades, pos, start = [], None, balance
     day_risk = {}   # date -> dollars risked by trades opened that day
@@ -67,7 +67,8 @@ def run(m15, balance=100.0, risk_trade=40.0, risk_day=100.0, step=1):
             continue
         day = t.date()
         a = engine.analyse(w1.tail(150), d1.tail(300), h4.tail(400), m15.iloc[max(0, i - 199):i + 1],
-                           risk_per_trade=risk_trade, daily_risk=risk_day, risk_used_today=day_risk.get(day, 0.0))
+                           risk_per_trade=risk_trade, daily_risk=risk_day, risk_used_today=day_risk.get(day, 0.0),
+                           **({} if stop_atr is None else {"stop_atr": stop_atr}))
         if a.status != "WAIT" and a.take_profit and a.reward_risk:
             pos = dict(dir=a.status.split()[0], entry=a.entry, sl=a.stop_loss, tp=a.take_profit, rr=a.reward_risk,
                        signal=a.signal, time=t, i=i, pending="STOP" in a.status,
@@ -96,8 +97,9 @@ if __name__ == "__main__":
     ap.add_argument("--balance", type=float, default=100)
     ap.add_argument("--risk-trade", type=float, default=40, help="most dollars one trade may lose")
     ap.add_argument("--risk-day", type=float, default=100, help="most dollars all of one day's trades may risk")
+    ap.add_argument("--stop-atr", type=float, default=None, help="stop room beyond the tail in 15m ATRs (default: STOP_ATR)")
     args = ap.parse_args()
-    tr, s, e = run(load(args.csv), args.balance, args.risk_trade, args.risk_day)
+    tr, s, e = run(load(args.csv), args.balance, args.risk_trade, args.risk_day, stop_atr=args.stop_atr)
     report(tr, s, e)
     tr.to_csv("trades.csv", index=False)
     print("All trades saved to trades.csv")

@@ -19,7 +19,7 @@ import httpx
 
 import re
 
-from . import config as C, push
+from . import config as C, push, results
 
 log = logging.getLogger("signals.notify")
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -177,6 +177,7 @@ def record(a: dict, key: str, is_signal: bool):
     if is_signal:
         p = a.get("position") or {}
         item.update(lots=p.get("lots"), risk_usd=p.get("risk_usd") if p.get("ok") else 0)
+        results.add(a, key)   # follow what this signal does next (results tracker)
     try:
         HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
         HISTORY_FILE.write_text(json.dumps((history() + [item])[-HISTORY_MAX:]))

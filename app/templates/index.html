@@ -86,6 +86,12 @@
     <table id="calendar"></table>
   </div>
   <div class="card wide">
+    <h2>Results of past signals</h2>
+    <p id="ressum" class="muted">No signals tracked yet. Each signal is followed until it hits its stop loss or take profit.</p>
+    <table id="results"></table>
+    <p class="muted" style="font-size:12px;margin-bottom:0">What each signal did on the chart, whether or not you took it. If one 15m candle touched both the stop and the target, it counts as a loss.</p>
+  </div>
+  <div class="card wide">
     <h2>Headlines</h2>
     <ul id="news"></ul>
   </div>
@@ -149,8 +155,20 @@ async function testAlert(b) {
   setTimeout(() => { b.disabled = false; b.textContent = "Test phone alert"; }, 8000);
 }
 async function refreshNow(b) { b.disabled = true; b.textContent = "Refreshing…"; await get("/api/refresh", {method:"POST"}); b.disabled = false; b.textContent = "Refresh now"; }
-load(); setInterval(load, 30000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); loadChart(); } });
+async function loadResults() {
+  const r = await fetch("/api/results"); if (!r.ok) return;
+  const {summary: m, items} = await r.json(); if (!items.length) return;
+  const sign = x => (x >= 0 ? "+" : "-") + Math.abs(x);
+  document.getElementById("ressum").innerHTML = m.closed
+    ? `<b style="color:var(--text)">${m.wins} won, ${m.losses} lost</b> (${Math.round(m.win_rate * 100)}% win rate) · total <b class="${m.total_R >= 0 ? "BUY" : "SELL"}">${sign(m.total_R)}R</b>, ${m.pnl_usd >= 0 ? "+" : "-"}$${Math.abs(m.pnl_usd)} at the suggested sizes` + (m.open ? ` · ${m.open} still open` : "") + (m.not_triggered ? ` · ${m.not_triggered} not triggered` : "")
+    : `${m.open} signal${m.open > 1 ? "s" : ""} still open.`;
+  const label = {won:"✅ won", lost:"❌ lost", open:"⏳ open", pending:"⏳ waiting for entry", "not triggered":"⏹ not triggered"};
+  document.getElementById("results").innerHTML = items.slice(0, 20).map(i =>
+    `<tr><td>${new Date(i.time * 1000).toLocaleString([], {weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"})} · <span class="${esc(i.side)}">${esc(i.order)}</span> ${fmt(i.entry)} · ${esc(i.signal)} on ${esc(i.signal_tf)}</td>`
+    + `<td>${label[i.state] || esc(i.state)}${i.R != null && i.R !== 0 ? ` ${sign(i.R)}R` : ""}</td></tr>`).join("");
+}
+load(); setInterval(load, 30000); loadResults(); setInterval(loadResults, 120000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); loadChart(); loadResults(); } });
 
 // ---- chart: same as the phone app (candles, live forming candle, trade lines, signal arrows)
 let chartTf = "15min", chartData = null;

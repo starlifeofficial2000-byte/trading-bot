@@ -40,6 +40,9 @@ STREAM_SYMBOL = _env("STREAM_SYMBOL", "OANDA:" + SYMBOL.replace("/", "_"))
 # Only suggest trades while these sessions are open: london, newyork (comma separated).
 # Empty or "all" = any time the market is open.
 TRADING_SESSIONS = _env("TRADING_SESSIONS", "london,newyork")
+# Extra stop loss room beyond the signal candle's tail, in multiples of the 15m ATR(14)
+# (the average 15m candle range). 0 = the book's tight stop right at the tail.
+STOP_ATR = _f("STOP_ATR", 0.5)
 AI_MODEL = _env("AI_MODEL", "claude-opus-5-5")
 
 PIP = 0.0001                 # GBP/USD pip size

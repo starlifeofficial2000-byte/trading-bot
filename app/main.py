@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Stre
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
 
-from . import ai, config as C, data, engine, notify, push, sessions, stream
+from . import ai, config as C, data, engine, notify, push, results, sessions, stream
 
 log = logging.getLogger("signals")
 app = FastAPI(title="GBP/USD signals")
@@ -31,7 +31,7 @@ templates = Jinja2Templates(directory=str(HERE / "templates"))
 
 STATE: dict = {"analysis": None, "ai": None, "calendar": [], "headlines": [], "updated": None,
                "next_check": None, "live_price": None, "live_time": None, "market_open": True, "error": None,
-               "alerts": notify.any_enabled(), "last_alert": None}
+               "alerts": notify.any_enabled(), "last_alert": None, "results": None}
 _cache: dict = {}            # interval -> (bucket, DataFrame)
 _last_ai = {"t": 0.0, "status": None}
 _lock = asyncio.Lock()
@@ -97,8 +97,20 @@ def _candles(interval: str, force: bool = False):
     return df
 
 
+def _track_results(m15):
+    """Results tracker: settle earlier signals with the new candles and tell the phone."""
+    try:
+        for it in results.update(m15):
+            if notify.any_enabled():
+                notify.send_all(results.message(it), "result")
+        STATE["results"] = results.summary()
+    except Exception:
+        log.warning("results tracker failed", exc_info=True)
+
+
 def _refresh_sync(force: bool = False):
     m15 = _candles("15min", force)
+    _track_results(m15)
     h4, d1, w1 = _candles("4h"), _candles("1day"), _candles("1week")
     events = data.calendar()
     heads = data.headlines()
@@ -250,6 +262,14 @@ async def home(request: Request):
 async def state(request: Request):
     require_login(request)
     return STATE
+
+
+@app.get("/api/results")
+async def results_api(request: Request):
+    """Every signal sent and what it did: newest first, with totals."""
+    require_login(request)
+    items = await asyncio.to_thread(results.load)
+    return {"summary": results.summary(items), "items": items[::-1]}
 
 
 @app.post("/api/refresh")

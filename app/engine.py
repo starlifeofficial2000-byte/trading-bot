@@ -222,6 +222,22 @@ class Analysis:
         return asdict(self)
 
 
+def _closed_at(df: pd.DataFrame) -> pd.Timestamp | None:
+    """Time the last candle closed (its open time + the candle length)."""
+    if len(df) < 2:
+        return None
+    t = pd.to_datetime(df["time"])
+    return t.iloc[-1] + (t.iloc[-1] - t.iloc[-2])
+
+
+def fresh_4h(h4: pd.DataFrame, m15: pd.DataFrame) -> bool:
+    """True right after a 4H candle closes, before a newer 15m candle has closed.
+    The book enters at the close of the signal candle, so a 4H signal is only acted on then,
+    not again on every 15m check for the next four hours."""
+    h4_end, m15_end = _closed_at(h4), _closed_at(m15)
+    return h4_end is None or m15_end is None or m15_end <= h4_end
+
+
 def _near(price: float, level: float, tol: float) -> bool:
     return abs(price - level) <= tol
 
@@ -289,6 +305,8 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     # 3. SIGNAL: 4H candle first (stronger), then 15m entry candle
     sig, tf = None, None
     for frame, name in ((h4, "4H"), (m15, "15m")):
+        if name == "4H" and not fresh_4h(h4, m15):
+            continue  # that 4H candle closed earlier: its entry (the close) has passed
         p = candle_pattern(frame)
         if p and p["direction"] == 0 and want in (1, -1):
             p["direction"] = want  # inside bar: trade its breakout in the trend direction
@@ -298,7 +316,7 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     a.signal, a.signal_tf = (sig["name"], tf) if sig else (None, None)
     a.checklist.append(dict(rule="Candle signal with the trend (pin bar, engulfing, inside bar, false breakout)",
                             ok=sig is not None,
-                            detail=f"{sig['name']} on {tf}" if sig else "No signal on the last closed 4H or 15m candle"))
+                            detail=f"{sig['name']} on {tf}" if sig else "No signal on the last closed 15m candle or a 4H candle that just closed"))
 
     # News filter
     a.checklist.append(dict(rule="No high-impact GBP/USD news close by", ok=not news_block,
@@ -325,6 +343,11 @@ def analyse(w1: pd.DataFrame, d1: pd.DataFrame, h4: pd.DataFrame, m15: pd.DataFr
     else:
         sl = sig["high"] + buf
         targets = [l["price"] for l in reversed(support) if l["price"] < entry - buf]
+    # The stop sits beyond the signal candle's tail. If price is already past it, the signal has failed.
+    if (want == 1 and sl >= entry) or (want == -1 and sl <= entry):
+        a.status = "WAIT"
+        a.headline = f"Waiting: price already went past the {sig['name'].lower()}'s stop, so the signal has failed"
+        return a
     risk = abs(entry - sl)
     tp = next((t for t in targets if abs(t - entry) >= C.MIN_RR * risk), None)
     first_target = targets[0] if targets else None

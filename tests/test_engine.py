@@ -100,3 +100,21 @@ def test_signal_blocked_outside_london_new_york():
     assert "outside London / New York hours" in a.headline
     ok = engine.analyse(df, df, df, df.tail(200), session="London session open")
     assert ok.status == "SELL" and any(c["rule"].startswith("London or New York") and c["ok"] for c in ok.checklist)
+
+
+def test_4h_signal_only_right_after_the_4h_close():
+    h4 = pd.DataFrame(dict(time=pd.date_range("2025-01-01", periods=10, freq="4h"), open=1.0, high=1.0, low=1.0, close=1.0))
+    end = h4["time"].iloc[-1] + pd.Timedelta(hours=4)          # last 4H candle closed here
+    m15_at = lambda close: pd.DataFrame(dict(time=pd.date_range(end=close - pd.Timedelta(minutes=15), periods=5, freq="15min")))
+    assert engine.fresh_4h(h4, m15_at(end))                      # first check after the 4H close
+    assert not engine.fresh_4h(h4, m15_at(end + pd.Timedelta(minutes=15)))   # 15 minutes later: entry has passed
+
+
+def test_signal_dropped_when_price_already_passed_its_stop(monkeypatch):
+    df = _signal_data()
+    price = float(df["close"].iloc[-1])
+    # a bearish signal whose high (the stop side) is already below the current price
+    monkeypatch.setattr(engine, "candle_pattern",
+                        lambda f: dict(name="Bearish pin bar", direction=-1, high=price - 0.0030, low=price - 0.0050))
+    a = engine.analyse(df, df, df, df.tail(200))
+    assert a.status == "WAIT" and "already went past" in a.headline

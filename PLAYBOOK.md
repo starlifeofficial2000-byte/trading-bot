@@ -15,6 +15,7 @@ Edit it if your trading rules change.
 - Choppy = no clear direction and no clear boundaries. **Stay out.**
 - Beginners trade **with the trend only**. Buy at the start of an impulsive move after a pullback, not at the top of a move.
 - If the bigger time frame is at a strong level against your trade, skip the trade.
+- The bot only trades in the direction the **daily** chart is trending (tested on 4 years of GBP/USD: trades against or without a daily trend lost money).
 
 ## 2. The levels
 - Support and resistance come from previous swing points. Old resistance that breaks becomes support, and the reverse.
@@ -30,10 +31,14 @@ Edit it if your trading rules change.
 - **Inside bar false breakout:** price breaks out of the mother bar then closes back inside it (a stop hunt). Trade the reversal at a key level.
 - Ignore signals against the trend, signals in the middle of nowhere, and signals in choppy markets.
 
+## Second setup: supply and demand (added by Daniel)
+- When the book has no candle signal, a **fresh 1H demand zone** (buys) or **supply zone** (sells) in the trend direction is a setup on its own.
+- Zone = a small-bodied 1H base candle followed by a strong move away (more than 1.5 x the 1H ATR within two candles). Fresh = price came back to it at most once before.
+- Enter when price reaches the zone; stop beyond the far side of the zone; target and 2:1 rule as below.
+
 ## Entries, stops and targets
 - Aggressive entry: enter at the close of the signal candle. Conservative entry: wait for a 50% retrace of the signal candle (better price, may be missed).
 - Stop loss: beyond the signal candle's tail (below for buys, above for sells).
-  The bot adds half a 15m ATR (average 15m candle size) beyond the tail so ordinary noise does not stop the trade out (STOP_ATR in .env).
 - Take profit: the next support (for sells) or resistance (for buys).
 - **Only take trades with at least 2:1 reward to risk.**
 

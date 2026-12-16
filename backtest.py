@@ -43,6 +43,7 @@ def load(path, server_time=True):
 
 def run(m15, balance=100.0, risk_trade=40.0, risk_day=100.0, step=1, stop_atr=None):
     h4_all, d1_all, w1_all = resample(m15, "4h"), resample(m15, "1D"), resample(m15, "W-MON")
+    h1_all = resample(m15, "1h")
     trades, pos, start = [], None, balance
     day_risk = {}   # date -> dollars risked by trades opened that day
     for i in range(200, len(m15), step):
@@ -77,6 +78,7 @@ def run(m15, balance=100.0, risk_trade=40.0, risk_day=100.0, step=1, stop_atr=No
         now = (t + pd.Timedelta(minutes=15)).to_pydatetime()
         a = engine.analyse(w1.tail(150), d1.tail(300), h4.tail(400), m15.iloc[max(0, i - 199):i + 1],
                            session_block=sessions.block(now),
+                           h1=h1_all[h1_all["time"] + pd.Timedelta(hours=1) <= t + pd.Timedelta(minutes=15)].tail(600),
                            risk_per_trade=risk_trade, daily_risk=risk_day, risk_used_today=day_risk.get(day, 0.0),
                            **({} if stop_atr is None else {"stop_atr": stop_atr}))
         if a.status != "WAIT" and a.take_profit and a.reward_risk:

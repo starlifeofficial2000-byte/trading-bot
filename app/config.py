@@ -45,6 +45,8 @@ TRADING_SESSIONS = _env("TRADING_SESSIONS", "london")
 STOP_ATR = _f("STOP_ATR", 0)
 # Only trade the way the daily chart trends (1 = on, 0 = off).
 DAILY_TREND = _env("DAILY_TREND", "1") not in ("0", "false", "no", "off")
+# Second setup next to the book: a fresh 1H supply/demand zone in the trend direction also gives a signal (1 = on, 0 = off).
+SUPPLY_DEMAND = _env("SUPPLY_DEMAND", "1") not in ("0", "false", "no", "off")
 AI_MODEL = _env("AI_MODEL", "claude-opus-5-5")
 
 PIP = 0.0001                 # GBP/USD pip size

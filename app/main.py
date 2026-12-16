@@ -37,8 +37,8 @@ _last_ai = {"t": 0.0, "status": None}
 _lock = asyncio.Lock()
 
 # How long each candle lasts, used to re-download a time frame only after a new candle has closed.
-PERIOD = {"15min": 900, "4h": 4 * 3600, "1day": 86400, "1week": 86400}  # weekly: check once a day
-SIZE = {"15min": 200, "4h": 400, "1day": 300, "1week": 150}
+PERIOD = {"15min": 900, "1h": 3600, "4h": 4 * 3600, "1day": 86400, "1week": 86400}  # weekly: check once a day
+SIZE = {"15min": 200, "1h": 600, "4h": 400, "1day": 300, "1week": 150}
 CANDLE_DELAY = 45     # seconds after a candle closes before asking for it (lets the data provider catch up)
 PRICE_EVERY = 150     # live price every 2.5 minutes (see README "API usage")
 
@@ -112,6 +112,7 @@ def _refresh_sync(force: bool = False):
     m15 = _candles("15min", force)
     _track_results(m15)
     h4, d1, w1 = _candles("4h"), _candles("1day"), _candles("1week")
+    h1 = _candles("1h") if C.SUPPLY_DEMAND else None   # supply/demand zones: one extra call per hour
     events = data.calendar()
     heads = data.headlines()
     news = data.news_block(events)
@@ -120,7 +121,7 @@ def _refresh_sync(force: bool = False):
     def run(skip_key=None):
         used = sum(v for k, v in spent.items() if k != skip_key)
         now = datetime.now(timezone.utc)
-        return engine.analyse(w1, d1, h4, m15, news_block=news, risk_used_today=used,
+        return engine.analyse(w1, d1, h4, m15, news_block=news, risk_used_today=used, h1=h1,
                               session_block=sessions.block(now), session=sessions.status(now))
 
     a = run()

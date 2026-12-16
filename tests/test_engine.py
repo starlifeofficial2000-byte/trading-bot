@@ -138,3 +138,34 @@ def test_daily_trend_filter_needs_the_daily_chart_trending_the_same_way(monkeypa
     assert blocked.status == "WAIT" and not blocked.daily_ok
     assert any(c["rule"].startswith("Daily") and not c["ok"] for c in blocked.checklist)
     assert engine.analyse(df, d1, df, df.tail(200), daily_trend=False).status == "SELL"
+
+
+def _h1(rows):
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close"]).assign(
+        time=pd.date_range("2025-01-01", periods=len(rows), freq="1h"))
+
+
+def test_demand_zone_found_when_price_returns_to_the_base():
+    flat = [(1.2500, 1.2505, 1.2495, 1.2500)] * 20
+    base = [(1.2500, 1.2506, 1.2494, 1.2501)]                        # small body: the base
+    rally = [(1.2501, 1.2540, 1.2500, 1.2538), (1.2538, 1.2560, 1.2535, 1.2558)]   # strong move up
+    away = [(1.2558, 1.2565, 1.2550, 1.2560)] * 10
+    back = [(1.2560, 1.2562, 1.2510, 1.2512), (1.2512, 1.2515, 1.2503, 1.2510)]    # now back at the zone
+    h1 = _h1(flat + base + rally + away + back)
+    z = engine.supply_demand_zone(h1, 1, 1.2503, 1.2515)
+    assert z and abs(z["low"] - 1.2494) < 1e-6 and abs(z["high"] - 1.2506) < 1e-6
+    assert engine.supply_demand_zone(h1, -1, 1.2503, 1.2515) is None   # no supply zone there
+    assert engine.supply_demand_zone(h1, 1, 1.2550, 1.2560) is None    # price is not at the zone
+
+
+def test_zone_setup_gives_a_signal_without_a_candle(monkeypatch):
+    df = _signal_data()
+    book = engine.analyse(df, df, df, df.tail(200), supply_demand=True)
+    assert book.status == "SELL" and book.signal != "Supply/demand zone"   # the book still works alone
+    monkeypatch.setattr(engine, "candle_pattern", lambda frame: None)    # no candle signal at all
+    assert engine.analyse(df, df, df, df.tail(200), supply_demand=False).status == "WAIT"
+    zone = {"low": book.price - 0.0005, "high": book.price + 0.0008, "time": "x"}
+    monkeypatch.setattr(engine, "supply_demand_zone", lambda *a, **k: zone)
+    a = engine.analyse(df, df, df, df.tail(200), supply_demand=True)
+    assert a.signal == "Supply/demand zone" and a.status == "SELL"
+    assert abs(a.stop_loss - (zone["high"] + engine.C.SPREAD_PIPS * engine.C.PIP)) < 1e-5

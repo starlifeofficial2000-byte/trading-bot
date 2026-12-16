@@ -14,7 +14,7 @@ FINNHUB_URL = "https://finnhub.io/api/v1/news"
 
 
 def candles(interval: str, size: int = 300, symbol: str = C.SYMBOL) -> pd.DataFrame:
-    """interval: 15min, 4h, 1day, 1week. Drops the still-forming candle so only closed candles are analysed."""
+    """interval: 15min, 1h, 4h, 1day, 1week. Drops the still-forming candle so only closed candles are analysed."""
     if not C.TWELVEDATA_API_KEY:
         raise RuntimeError("TWELVEDATA_API_KEY is not set in .env")
     r = httpx.get(TD_URL, params=dict(symbol=symbol, interval=interval, outputsize=size + 1,

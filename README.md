@@ -13,6 +13,7 @@ Right after every 15-minute candle closes (:00, :15, :30, :45 plus 45 seconds) i
 2. **Trend:** reads market structure top-down (weekly → daily → 4H). Choppy or conflicting = no trade. The daily chart must also be trending the same way as the trade (`DAILY_TREND=1`, set `0` to turn off).
 3. **Level:** finds support/resistance from swing points, the 21 and 8 moving averages, and the 50–61.8% Fibonacci zone. Price must be at one of them.
 4. **Signal:** looks for a pin bar, engulfing bar, inside bar or inside bar false breakout on the last closed 4H candle, then the 15m candle, in the trend direction.
+4b. **Supply and demand (second setup):** if the book has no candle signal, a fresh 1H demand zone (for buys) or supply zone (for sells) in the trend direction also gives a signal. A zone is a small 1H base candle followed by a strong move away (more than 1.5 × ATR within 2 hours), visited at most once since. Stop goes beyond the far side of the zone. Turn off with `SUPPLY_DEMAND=0` (saves 24 Twelve Data calls a day).
 5. **Plan:** stop just beyond the signal candle's tail (the book's stop), target at the next level, only if reward ≥ 2 × risk. `STOP_ATR` in `.env` can add extra room in 15m ATRs (default `0`; wider stops tested worse on 4 years of data).
 6. **Risk:** lot size so a trade loses at most $40 at its stop loss, and all of one day's signals risk at most $100 together (change with `RISK_PER_TRADE_USD` and `DAILY_RISK_USD` in `.env`). The day resets at 00:00 UTC. The bot can't see your broker, so it counts every signal it sends as a trade you took. Signals that pass every book rule are still shown after the day's $100 is used, with a ⚠️ warning on the site, app and alert.
 7. **Sessions:** only suggests trades (and heads-ups) while the London session is open (08:00-17:00 London time: 08:00-17:00 Ghana time in winter, 07:00-16:00 in summer). Change with `TRADING_SESSIONS` in `.env` (`london`, `newyork`, `london,newyork` or `all`). On 4 years of data, New York afternoon signals lost money.
@@ -96,7 +97,7 @@ pip install -r requirements.txt
 python backtest.py GBPUSD_M15.csv --balance 100 --risk-trade 40 --risk-day 100
 # compare stop widths: --stop-atr 0 (book tail, default), 0.5, 1
 ```
-Results on Daniel's MT5 data (Dec 2022 to Dec 2026, London session, daily trend filter, book stop): 437 trades, 29% win rate, +0.24R a trade, +105R in total, worst drawdown 23R. Past results do not guarantee future ones.
+Results on Daniel's MT5 data (Dec 2022 to Dec 2026, London session, daily trend filter, book stop, book OR supply/demand setups, 0.5 pip spread taken off): 561 trades (2.7 a week), 29% win rate, +0.20R a trade, +112R in total, worst drawdown 27R. Past results do not guarantee future ones.
 
 It prints win rate, total R, the balance curve and results per signal type, and saves every trade to `trades.csv`.
 

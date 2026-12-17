@@ -61,3 +61,15 @@ def test_signal_alert_warns_when_daily_limit_used():
 
 def test_no_heads_up_outside_sessions():
     assert notify.build_alert(base(session_block="Outside London / New York hours")) is None
+
+
+def test_chat_id_survives_restart(monkeypatch, tmp_path):
+    """Telegram forgets messages after 24h, so a detected chat must be saved for the next start."""
+    monkeypatch.setattr(notify, "CHAT_FILE", tmp_path / "telegram_chat_id")
+    monkeypatch.setitem(notify._chat, "id", "")
+    monkeypatch.setattr(notify, "_call", lambda m, **k: {"result": [{"message": {"chat": {"id": 42, "type": "private"}}}]})
+    assert notify.chat_id() == "42"
+    # restart: memory is empty and Telegram has no recent messages any more
+    monkeypatch.setitem(notify._chat, "id", "")
+    monkeypatch.setattr(notify, "_call", lambda m, **k: {"result": []})
+    assert notify.chat_id() == "42"

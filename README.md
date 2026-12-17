@@ -68,6 +68,10 @@ Setup:
 3. Open your new bot in Telegram and press **Start** (or send it any message).
 4. Restart: `docker compose up -d --build`, then press **Test phone alert** on the website.
 
+The server remembers your chat in `data/telegram_chat_id`, so alerts keep coming after restarts and updates.
+If alerts ever stop, send any message to your bot and press **Test phone alert** again
+(or put your chat id in `.env` as `TELEGRAM_CHAT_ID=...`).
+
 ## Phone app with notifications (Flutter, Android)
 A real Android app in `mobile_app/` shows the signal and live price and sends phone notifications
 for every heads-up and signal. Setup steps: [mobile_app/README.md](mobile_app/README.md).

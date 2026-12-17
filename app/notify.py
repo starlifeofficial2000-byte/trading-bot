@@ -29,7 +29,17 @@ _sent: dict[str, float] = {}       # alert key -> time sent
 _logged: dict[str, float] = {}     # alert key -> time written to the history
 HISTORY_FILE = Path(C.DATA_DIR) / "alerts.json"
 HISTORY_MAX = 100
-_chat = {"id": C.TELEGRAM_CHAT_ID}
+CHAT_FILE = Path(C.DATA_DIR) / "telegram_chat_id"   # remembers the auto-detected chat across restarts
+
+
+def _saved_chat() -> str:
+    try:
+        return CHAT_FILE.read_text().strip()
+    except OSError:
+        return ""
+
+
+_chat = {"id": C.TELEGRAM_CHAT_ID or _saved_chat()}
 
 
 def enabled() -> bool:
@@ -62,7 +72,12 @@ def _call(method: str, **params) -> dict:
 
 
 def chat_id() -> str:
-    """Use TELEGRAM_CHAT_ID if set; otherwise the chat of whoever last messaged the bot."""
+    """Use TELEGRAM_CHAT_ID if set; otherwise the chat of whoever last messaged the bot.
+    The detected chat is saved in data/ because Telegram only keeps messages for 24 hours:
+    without it, every restart or update of the server lost the chat and alerts stopped."""
+    if _chat["id"]:
+        return _chat["id"]
+    _chat["id"] = _saved_chat()
     if _chat["id"]:
         return _chat["id"]
     try:
@@ -70,7 +85,12 @@ def chat_id() -> str:
             chat = (upd.get("message") or {}).get("chat") or {}
             if chat.get("type") == "private":
                 _chat["id"] = str(chat["id"])
-                log.info("Telegram chat id found: %s (put it in .env as TELEGRAM_CHAT_ID)", _chat["id"])
+                log.info("Telegram chat id found: %s (saved in %s)", _chat["id"], CHAT_FILE)
+                try:
+                    CHAT_FILE.parent.mkdir(parents=True, exist_ok=True)
+                    CHAT_FILE.write_text(_chat["id"])
+                except OSError:
+                    log.warning("Could not save the Telegram chat id", exc_info=True)
                 break
     except Exception:
         log.warning("Telegram getUpdates failed", exc_info=True)
@@ -82,7 +102,8 @@ def send(text: str) -> bool:
         return False
     cid = chat_id()
     if not cid:
-        log.warning("No Telegram chat yet: send any message to your bot first")
+        log.error("Telegram alert NOT sent: no chat yet. Send any message to your bot, "
+                  "or put TELEGRAM_CHAT_ID in .env")
         return False
     try:
         _call("sendMessage", chat_id=cid, text=text, parse_mode="HTML", disable_web_page_preview=True)

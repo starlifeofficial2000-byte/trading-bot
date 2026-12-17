@@ -162,7 +162,7 @@ async function loadResults() {
   document.getElementById("ressum").innerHTML = m.closed
     ? `<b style="color:var(--text)">${m.wins} won, ${m.losses} lost</b> (${Math.round(m.win_rate * 100)}% win rate) · total <b class="${m.total_R >= 0 ? "BUY" : "SELL"}">${sign(m.total_R)}R</b>, ${m.pnl_usd >= 0 ? "+" : "-"}$${Math.abs(m.pnl_usd)} at the suggested sizes` + (m.open ? ` · ${m.open} still open` : "") + (m.not_triggered ? ` · ${m.not_triggered} not triggered` : "")
     : `${m.open} signal${m.open > 1 ? "s" : ""} still open.`;
-  const label = {won:"✅ won", lost:"❌ lost", open:"⏳ open", pending:"⏳ waiting for entry", "not triggered":"⏹ not triggered"};
+  const label = {won:"✅ won", lost:"❌ lost", closed:"⏱ closed at 20:00", open:"⏳ open", pending:"⏳ waiting for entry", "not triggered":"⏹ not triggered"};
   document.getElementById("results").innerHTML = items.slice(0, 20).map(i =>
     `<tr><td>${new Date(i.time * 1000).toLocaleString([], {weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"})} · <span class="${esc(i.side)}">${esc(i.order)}</span> ${fmt(i.entry)} · ${esc(i.signal)} on ${esc(i.signal_tf)}</td>`
     + `<td>${label[i.state] || esc(i.state)}${i.R != null && i.R !== 0 ? ` ${sign(i.R)}R` : ""}</td></tr>`).join("");

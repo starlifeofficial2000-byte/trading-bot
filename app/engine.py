@@ -250,6 +250,7 @@ class Analysis:
     session: str = ""                 # which session is open now, for the website and app
     daily_ok: bool = True             # False when the daily trend filter blocks this direction
     sd_zone: dict | None = None       # the 1H supply/demand zone price is at, if any
+    close_at: int | None = None       # London breakout: close the trade at this time (unix, UTC) if still open
 
     def to_dict(self):
         return asdict(self)

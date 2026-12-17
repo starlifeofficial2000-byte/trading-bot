@@ -19,6 +19,7 @@ Right after every 15-minute candle closes (:00, :15, :30, :45 plus 45 seconds) i
 7. **Sessions:** only suggests trades (and heads-ups) while the London session is open (08:00-17:00 London time: 08:00-17:00 Ghana time in winter, 07:00-16:00 in summer). Change with `TRADING_SESSIONS` in `.env` (`london`, `newyork`, `london,newyork` or `all`). On 4 years of data, New York afternoon signals lost money.
 8. **News:** blocks new trades 60 min before / 30 min after high-impact GBP or USD news.
 9. **AI second opinion (optional):** Claude reads the playbook, the result, the calendar and headlines, and says agree / caution / stay out. It never changes the numbers.
+9b. **London breakout (own setup, not from the book):** between 07:00 and 12:00 UTC (Ghana time), when a 15m candle closes above the highest high of the last 24 hours (BUY) or below the lowest low (SELL), and the daily close is on the same side of its 20-day EMA. Entry at once, stop 1 × the 1H ATR (about 14 pips), target 4 × the 1H ATR, and close the trade at 20:00 UTC if neither is hit (the alert says "Close by"). One breakout trade at a time. It was found by testing many ideas on Daniel's 4 years of MT5 data (tuned on 2023-24, checked on 2025-26); pullback, mean-reversion and machine-learning ideas all lost on the unseen years, this one did not. `STRATEGY` in `.env` picks the setups: `both` (default, book first, breakout when the book has nothing), `book` or `breakout`. Settings: `BREAKOUT_CANDLES`, `BREAKOUT_START_UTC`, `BREAKOUT_END_UTC`, `BREAKOUT_STOP_ATR`, `BREAKOUT_TARGET_ATR`, `BREAKOUT_EXIT_UTC`.
 10. **Results tracker:** every signal it sends is followed on the 15m chart until it hits its stop loss or take profit (a pending order not reached in 4 hours counts as not triggered). Each result goes to your phone, and the website's "Results of past signals" card shows the win rate and total R. Saved in `data/results.json`; the full list is at `/api/results`.
 
 ## Keys you need
@@ -100,6 +101,12 @@ python backtest.py GBPUSD_M15.csv --balance 100 --risk-trade 40 --risk-day 100
 Results on Daniel's MT5 data (Dec 2022 to Dec 2026, London session, daily trend filter, book stop, book OR supply/demand setups, 0.5 pip spread taken off): 561 trades (2.7 a week), 29% win rate, +0.20R a trade, +112R in total, worst drawdown 27R. Past results do not guarantee future ones.
 
 It prints win rate, total R, the balance curve and results per signal type, and saves every trade to `trades.csv`.
+
+The London breakout has its own replay:
+```bash
+python backtest_breakout.py GBPUSD_M15.csv --cost 1.0   # cost = spread + slippage in pips per trade
+```
+On the same data with 1 pip of costs: 308 trades (1.5 a week), 25% win rate (wins are big: target is 4 × the stop), +55R, worst drawdown 24R; 2023 +4R, 2024 +18R, 2025 +40R, 2026 -5R. Book system and breakout together (both running): about 4 trades a week, +127R at 1 pip, every year positive. Past results do not guarantee future ones.
 
 ## Run the checks
 ```bash

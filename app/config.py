@@ -47,6 +47,17 @@ STOP_ATR = _f("STOP_ATR", 0)
 DAILY_TREND = _env("DAILY_TREND", "1") not in ("0", "false", "no", "off")
 # Second setup next to the book: a fresh 1H supply/demand zone in the trend direction also gives a signal (1 = on, 0 = off).
 SUPPLY_DEMAND = _env("SUPPLY_DEMAND", "1") not in ("0", "false", "no", "off")
+# Which setups the bot uses: "both" (the book + the London breakout), "book" or "breakout".
+STRATEGY = (_env("STRATEGY", "both") or "both").lower()
+USE_BOOK = STRATEGY in ("both", "book")
+USE_BREAKOUT = STRATEGY in ("both", "breakout")
+# London breakout settings (app/breakout.py). Hours are UTC, which is also Ghana time.
+BREAKOUT_CANDLES = int(_f("BREAKOUT_CANDLES", 96))      # 96 x 15m = the last 24 hours
+BREAKOUT_START_UTC = int(_f("BREAKOUT_START_UTC", 7))
+BREAKOUT_END_UTC = int(_f("BREAKOUT_END_UTC", 12))
+BREAKOUT_STOP_ATR = _f("BREAKOUT_STOP_ATR", 1.0)         # stop = this x the 1H ATR(14)
+BREAKOUT_TARGET_ATR = _f("BREAKOUT_TARGET_ATR", 4.0)     # target = this x the 1H ATR(14)
+BREAKOUT_EXIT_UTC = int(_f("BREAKOUT_EXIT_UTC", 20))     # close the trade at this hour if still open
 AI_MODEL = _env("AI_MODEL", "claude-opus-5-5")
 
 PIP = 0.0001                 # GBP/USD pip size

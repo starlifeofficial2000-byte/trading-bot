@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Stre
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
 
-from . import ai, config as C, data, engine, notify, push, results, sessions, stream
+from . import ai, breakout, config as C, data, engine, notify, push, results, sessions, stream
 
 log = logging.getLogger("signals")
 app = FastAPI(title="GBP/USD signals")
@@ -112,17 +112,37 @@ def _refresh_sync(force: bool = False):
     m15 = _candles("15min", force)
     _track_results(m15)
     h4, d1, w1 = _candles("4h"), _candles("1day"), _candles("1week")
-    h1 = _candles("1h") if C.SUPPLY_DEMAND else None   # supply/demand zones: one extra call per hour
+    # 1H candles: supply/demand zones and the breakout's ATR (one extra call per hour)
+    h1 = _candles("1h") if (C.SUPPLY_DEMAND and C.USE_BOOK) or C.USE_BREAKOUT else None
     events = data.calendar()
     heads = data.headlines()
     news = data.news_block(events)
     spent = notify.risk_spent_today()
 
-    def run(skip_key=None):
-        used = sum(v for k, v in spent.items() if k != skip_key)
+    def run_book(used):
         now = datetime.now(timezone.utc)
         return engine.analyse(w1, d1, h4, m15, news_block=news, risk_used_today=used, h1=h1,
                               session_block=sessions.block(now), session=sessions.status(now))
+
+    def run_breakout(used):
+        return breakout.analyse(d1, h1, m15, news_block=news, risk_used_today=used,
+                                busy=results.open_signal(breakout.NAME))
+
+    def run(skip_key=None):
+        """Book and/or London breakout (config.STRATEGY). A breakout signal is shown when the book has none."""
+        used = sum(v for k, v in spent.items() if k != skip_key)
+        book = run_book(used) if C.USE_BOOK else None
+        brk = run_breakout(used) if C.USE_BREAKOUT else None
+        if book is None:
+            return brk
+        if brk is None:
+            return book
+        if book.status == "WAIT" and brk.status != "WAIT":
+            brk.levels, brk.ma21, brk.ma8, brk.structure = book.levels, book.ma21, book.ma8, book.structure
+            return brk
+        book.checklist.append(dict(rule="London breakout (second setup, not required)", ok=brk.status != "WAIT",
+                                   optional=True, detail=brk.headline))
+        return book
 
     a = run()
     key = notify.signal_key(a.trade_status, a.entry) if a.trade_status else None

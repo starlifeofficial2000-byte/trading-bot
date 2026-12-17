@@ -7,6 +7,7 @@ signals are checked against the new candles:
   - won/lost : take profit or stop loss hit. If one candle touches both, it counts as a loss
                (we can't see which came first inside a 15m candle).
   - not triggered: the pending order was never reached.
+  - closed   : a London breakout trade still open at its close time (20:00 UTC), closed at that price.
 The bot cannot see your broker, so this is what the signal did, whether or not you took it.
 """
 from __future__ import annotations
@@ -58,13 +59,21 @@ def add(a: dict, key: str, now: float | None = None):
         lots=p.get("lots") if p.get("ok") else 0, risk_usd=p.get("risk_usd") if p.get("ok") else 0,
         # the signal candle closed just before `now`: judge the candles that open from that close onwards
         from_time=now - now % 900, checked_until=None, candles=0,
+        close_at=a.get("close_at"),
         state="pending" if "STOP" in status else "open", R=None, pnl_usd=None, closed_time=None))
     _save(items)
 
 
-def _step(it: dict, bar) -> bool:
-    """Apply one closed 15m candle to a signal. True when the signal is finished."""
+def _step(it: dict, bar, t: int | None = None) -> bool:
+    """Apply one closed 15m candle (opened at unix time t) to a signal. True when the signal is finished."""
     buy = it["side"] == "BUY"
+    if it.get("close_at") and t is not None and t >= it["close_at"] and it["state"] == "open":
+        # time exit (London breakout): close at the open of the first candle at or after the close time
+        risk = abs(it["entry"] - it["stop_loss"])
+        r = round((bar["open"] - it["entry"]) / risk * (1 if buy else -1), 2) if risk else 0.0
+        it["state"], it["R"] = "closed", r
+        it["pnl_usd"] = round((it.get("risk_usd") or 0) * r, 2)
+        return True
     it["candles"] += 1
     if it["state"] == "pending":
         if (buy and bar["high"] >= it["entry"]) or (not buy and bar["low"] <= it["entry"]):
@@ -99,23 +108,28 @@ def update(m15: pd.DataFrame) -> list[dict]:
             if t < start:
                 continue
             it["checked_until"] = t
-            if _step(it, bar):
-                it["closed_time"] = t + 900
+            if _step(it, bar, t):
+                it["closed_time"] = t if it["state"] == "closed" else t + 900
                 done.append(it)
                 break
     _save(items)
     return done
 
 
+def open_signal(name: str) -> bool:
+    """True while a signal of this kind (e.g. "London breakout") is still pending or open."""
+    return any(i.get("signal") == name and i["state"] in ("pending", "open") for i in load())
+
+
 def summary(items: list[dict] | None = None) -> dict:
     items = load() if items is None else items
-    closed = [i for i in items if i["state"] in ("won", "lost")]
-    wins = sum(1 for i in closed if i["state"] == "won")
+    closed = [i for i in items if i["state"] in ("won", "lost", "closed")]
+    wins = sum(1 for i in closed if (i["R"] or 0) > 0)
     by_signal: dict[str, dict] = {}
     for i in closed:
         s = by_signal.setdefault(i.get("signal") or "?", {"trades": 0, "wins": 0, "R": 0.0})
         s["trades"] += 1
-        s["wins"] += i["state"] == "won"
+        s["wins"] += (i["R"] or 0) > 0
         s["R"] = round(s["R"] + i["R"], 2)
     return dict(
         signals=len(items), closed=len(closed), wins=wins, losses=len(closed) - wins,
@@ -133,9 +147,11 @@ def message(it: dict) -> str:
     if it["state"] == "not triggered":
         return (f"⏹ {C.SYMBOL} {it['order']} at {it['entry']:.5f} was not triggered\n"
                 f"The pending order was never reached within 4 hours. Cancel it in MT5 if you placed it.")
-    won = it["state"] == "won"
+    won = (it["R"] or 0) > 0
     s = summary()
+    what = ("closed at the end of its time (close it in MT5 if still open)" if it["state"] == "closed"
+            else "hit take profit" if it["state"] == "won" else "hit stop loss")
     return (f"{'✅' if won else '❌'} {C.SYMBOL} {it['side']} {it['entry']:.5f} "
-            f"{'hit take profit' if won else 'hit stop loss'}: {it['R']:+g}R"
+            f"{what}: {it['R']:+g}R"
             + (f" ({'+' if it['pnl_usd'] >= 0 else '-'}${abs(it['pnl_usd']):g} at the suggested size)" if it.get("risk_usd") else "")
             + f"\nAll signals so far: {s['wins']} won, {s['losses']} lost, {s['total_R']:+g}R")

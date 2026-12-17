@@ -115,6 +115,7 @@ def build_alert(a: dict) -> tuple[str, str, bool] | None:
                f"Stop loss: {_fmt(a.get('stop_loss'), d)} ({a.get('stop_dist', a.get('stop_pips'))} {unit})\n"
                f"Take profit: {_fmt(a.get('take_profit'), d)} ({a.get('target_dist', a.get('target_pips'))} {unit})\n"
                f"Reward:risk {a.get('reward_risk')}:1\n"
+               + (f"Close by: {time.strftime('%H:%M', time.gmtime(a['close_at']))} UTC (Ghana time) if still open\n" if a.get("close_at") else "") +
                f"Size: {html.escape(str(size))}, risking ${p.get('risk_usd', '-')}\n\n"
                f"Why: {html.escape('; '.join(a.get('zone', [])))}\n"
                + (f"⚠️ {html.escape(a['risk_warning'])}\n" if a.get("risk_warning") else "") +
